@@ -162,6 +162,20 @@ assert.deepEqual(parseEntryPdf(pages,source,[skater,{...skater,id:'duplicate'}])
 const broken=structuredClone(pages);broken[1][1].x=200;assert.throws(()=>parseEntryPdf(broken,source,[skater]),/分列/);
 const categoryColumn=[[item('Interim Entry Lists by Category',200,750),item('Creative Improv 1',55,700),item('Fixture',194,700),item('Skater',282,700),item('Hamilton SC',374,700),item('STAR 2 Elements',55,680),item('Second',194,680),item('Athlete',282,680),item('Hamilton SC',374,680)],[item('Third',194,720),item('Athlete',282,720),item('Hamilton SC',374,720)]];
 const columnEntries=parseEntryPdf(categoryColumn,source,[skater]);assert.equal(columnEntries.length,3);assert.equal(columnEntries[0].category,'Creative Improv 1');assert.equal(columnEntries[2].category,'STAR 2 Elements');assert.deepEqual(columnEntries[0].skaterIds,['mine']);
+const parisLayout=[
+  [item('Interim Entry Lists by Category',213,693),item('FREE SKATE',53,664),item('STAR 4 U13 GIRLS',53,648),
+    item('Second',53,633),item('Athlete',196,633),item('Hamilton SC',346,633)],
+  [item('Fixture',53,712),item('Skater',196,712),item('Hamilton SC',346,712),item('ICE DANCE',53,698),
+    item('STAR 2/3 COUPLES DANCE',53,682),item('Third',53,668),item('Athlete',196,668),item('Hamilton SC',346,668)],
+];
+const parisEntries=parseEntryPdf(parisLayout,source,[skater]);
+assert.deepEqual(parisEntries.map(row=>row.category),['STAR 4 U13 GIRLS','STAR 4 U13 GIRLS','STAR 2/3 COUPLES DANCE']);
+const parisCard=upcomingCompetitionCards([{...event,participants:parisEntries,blocks:[]}],[],[skater],[skater.id],'mine',Date.parse('2026-11-30T21:00:00Z'),'2026-11-30').cards[0];
+assert.deepEqual(parisCard.waiting.map(({id})=>id),[skater.id]);
+assert.equal(parisCard.sessions.length,0);
+const invalidParisLayout=structuredClone(parisLayout);
+invalidParisLayout[1].splice(4,1);
+assert.throws(()=>parseEntryPdf(invalidParisLayout,source,[skater]),/缺少类别/);
 checks.push('interim spreadsheet columns, page continuation and category boundaries preserve exact-name safeguards');
 for(const [file,count,category] of [['niagara-2026-interim-entry',547,'STAR 2/3 Solo Dance'],['bowmanville-2026-interim-entry',372,'STAR 3 Team Elements']]){
  const pages=await readOfficialPdfItems(new Uint8Array(fs.readFileSync('tests/fixtures/'+file+'.pdf'))),rows=parseEntryPdf(pages,source,[]);

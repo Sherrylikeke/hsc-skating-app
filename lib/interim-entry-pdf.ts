@@ -13,8 +13,9 @@ export function parseInterimEntryPdf(pages:PdfItem[][],sourceUrl:string,roster:A
   if(!pages[0]?.some(item=>/^Interim Entry Lists?(?: by Category)?$/i.test(item.str.trim())))throw Error('临时名单缺少官方标题');
   const provincial=pages[0].some(item=>/^Provincial Series\s*#\d+\s*[-–]/i.test(item.str.trim()));
   const sectional=pages[0].some(item=>sectionalTitle.test(item.str.trim()));
-  const categoryColumn=!provincial&&!sectional&&pages[0].some(item=>/^Interim Entry Lists? by Category$/i.test(item.str.trim()));
-  const validCategory=(text:string)=>/^(?:STAR\s*(?:10|[1-9])(?:\s*\/\s*[1-9])?(?:\s+(?:(?:Girls|Boys)\s+[UO]\d+|(?:Team\s+)?Elements|Solo Dance))?|(?:Creative Improv|(?:Group|Individual) Showcase)\s*\d+)$/i.test(text);
+  const byCategoryTitle=!provincial&&!sectional&&pages[0].some(item=>/^Interim Entry Lists? by Category$/i.test(item.str.trim()));
+  let categoryColumn=byCategoryTitle;
+  const validCategory=(text:string)=>/^(?:STAR\s*(?:10|[1-9])(?:\s*\/\s*[1-9])?(?:\s+(?:(?:Girls|Boys)\s+[UO]\d+|[UO]\d+\s+(?:Girls|Boys)|(?:Team\s+)?Elements|(?:Solo|Couples) Dance))?|(?:Creative Improv|(?:Group|Individual) Showcase)\s*\d+)$/i.test(text);
   const names=new Map<string,string[]>();
   for(const skater of roster)if(!skater.identityPending){const key=normalizeName(skater.name);names.set(key,[...(names.get(key)||[]),skater.id]);}
   const rows:Participant[]=[];const rowIds=new Set<string>();let category='',section='',columns:number[]|undefined,categoryX:number|undefined;
@@ -34,6 +35,14 @@ export function parseInterimEntryPdf(pages:PdfItem[][],sourceUrl:string,roster:A
           continue;
         }
       }
+      // “By Category” can use standalone headings or a fourth column on the first entrant row.
+      if(!provincial&&!sectional&&cells.length===1&&validCategory(text)&&categoryKey(text)&&(!categoryColumn||!category)){
+        if(byCategoryTitle&&categoryX!==undefined&&Math.abs(categoryX-cells[0].x)>=4)throw Error('临时名单类别列位置待核对');
+        categoryColumn=false;categoryX=cells[0].x;category=text;continue;
+      }
+      if(byCategoryTitle&&!categoryColumn&&columns&&cells.length===1&&Math.abs(cells[0].x-columns[0])<4&&/^(?:FREE SKATE|ICE DANCE)$/i.test(text)){
+        category='';continue;
+      }
       if(categoryColumn){
         if(!category&&page===0&&!(cells.length===4&&validCategory(cells[0].str)))continue;
         if(cells.length===4&&validCategory(cells[0].str)&&(!columns||cells[0].x<columns[0]-20)){
@@ -41,11 +50,11 @@ export function parseInterimEntryPdf(pages:PdfItem[][],sourceUrl:string,roster:A
           categoryX=cells[0].x;category=cells[0].str;cells=cells.slice(1);
         }
       }
-      if(!provincial&&!sectional&&!categoryColumn&&cells.length===1&&validCategory(text)&&categoryKey(text)){category=text;continue;}
       if(!category&&page===0&&(!provincial||!section))continue;
       if(!category)throw Error('临时名单缺少类别');
       if(!columns){
-        if(cells.length!==3||!/(?:\b[FS]SC\b|\bSC\b|Skating|Academy|Club|School)/i.test(cells[2].str)||cells[1].x-cells[0].x<40||cells[2].x-cells[1].x<40)throw Error('临时名单分列格式待核对');
+        if(cells.length!==3||!/(?:\b[FS]SC\b|\bSC\b|Skating|Academy|Club|School)/i.test(cells[2].str)||cells[1].x-cells[0].x<40||cells[2].x-cells[1].x<40||
+          (byCategoryTitle&&!categoryColumn&&categoryX!==undefined&&Math.abs(categoryX-cells[0].x)>=4))throw Error('临时名单分列格式待核对');
         columns=cells.map(item=>item.x);
       }
       const values=columns.map(x=>cells.filter(item=>Math.abs(item.x-x)<4).map(item=>item.str).join(' ').trim());
