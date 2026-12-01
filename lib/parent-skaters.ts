@@ -5,13 +5,15 @@ import {isParentAccount,PARENT_SKATER_LIMIT} from './parent-skater-policy';
 import {splitCoaches} from './club-types';
 import {coachKey} from './coach-identity';
 
+const clubListedCoaches=['Alex Brown','Carrie Hornby'];
+
 export async function coachNames(database:D1Database){
   const [{results},{results:registered},{results:chosen}]=await Promise.all([
     database.prepare("SELECT coach FROM coach_assignments WHERE coach<>''").all<{coach:string}>(),
     database.prepare("SELECT json_extract(payload,'$.coachName') AS name FROM hsc_claims WHERE kind='membership' AND json_valid(payload) AND json_extract(payload,'$.role')='coach' AND typeof(json_extract(payload,'$.coachName'))='text'").all<{name:string}>(),
     database.prepare("SELECT value AS name FROM app_meta WHERE key LIKE 'schedule-coach:%'").all<{name:string}>(),
   ]);
-  return [...new Set([...results.flatMap(row=>splitCoaches(row.coach)),...registered.map(row=>row.name),...chosen.map(row=>row.name)].map(canonicalCoachName).filter(name=>name.length>0&&name.length<=120))].sort();
+  return [...new Set([...clubListedCoaches,...results.flatMap(row=>splitCoaches(row.coach)),...registered.map(row=>row.name),...chosen.map(row=>row.name)].map(canonicalCoachName).filter(name=>name.length>0&&name.length<=120))].sort();
 }
 export async function homeRevision(database:D1Database,memberId:string){return (await database.prepare('SELECT MAX(updated_at) AS revision FROM hsc_home_skaters WHERE member_id=?').bind(memberId).first<{revision:string|null}>())?.revision??null;}
 export async function saveHomeSkater(database:D1Database,member:Member,body:Record<string,unknown>,candidates:Candidate[]){
