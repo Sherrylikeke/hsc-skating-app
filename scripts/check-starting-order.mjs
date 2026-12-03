@@ -103,6 +103,15 @@ assert.equal(splitDraw.length,1,'Warm-up number must not become a starting numbe
 assert.equal(orderFor(splitDraw,'split','STAR 7 WOMEN U12 GROUP 1').startNumber,1);
 assert.equal(splitDraw[0].warmupGroup,1);
 assert.equal(orderFor(splitDraw,'split','STAR 7 WOMEN U12 GROUP 2'),undefined);
+const noviceDraw=parseStartingOrderPdf([splitPdf.map(item=>
+  item.str.startsWith('Free Skating')?{...item,str:'Singles - Novice Women'}:
+    item.str==='Short Program'?{...item,str:'Free Program'}:item)],url,[{name:'Fixture Skater',id:'split'}]);
+const noviceBlock={...sydneyBlock,category:'NOVICE WOMEN',categoryKey:'NOVICE:WOMEN',group:null};
+const noviceEvent={...sydneyEvent,id:'SO-325466',blocks:[noviceBlock],startingOrders:noviceDraw,
+  participants:[{name:'Fixture Skater',category:'Podium Pathway - Singles - Novice Women',skaterIds:['split']}]};
+const noviceRoster=[{id:'split',name:'Fixture Skater',coach:'Fixture Coach'}];
+assert.equal(scheduleRows([noviceEvent],noviceRoster)[0].startingOrder?.startNumber,1);
+assert.equal(scheduleRows([{...noviceEvent,id:'another-event'}],noviceRoster)[0].startingOrder,undefined);
 const dir='https://skateontario.org/results/27STRAT/';
 const drawIndex=startingOrdersInDirectory('<span class="category-name">Free Skating - STAR 7 - Women - U12 - Grp 2</span><a href="other.pdf">Starting Order</a>'+
   '<span class="category-name">Free Skating - STAR 7 - Women - U12 - Grp 1</span><a href="related.pdf">Starting Order</a>',dir,dir);

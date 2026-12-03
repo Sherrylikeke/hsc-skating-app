@@ -15,6 +15,10 @@ export function scheduledProgram(category:string){
 export const championshipDraw=(category:string)=>/\bCHAMPIONSHIPS?\b/i.test(category);
 
 export function scheduledBlockCategory(eventId:string,block:ScheduleBlock){
+  if(eventId==='SO-325466'&&block.activity==='competition'&&/^NOVICE\s+(?:MEN|WOMEN)$/i.test(block.category.trim())){
+    // Stratford's official Novice categories publish a single Free Program draw.
+    return block.category+' Free';
+  }
   if(eventId==='SO-325458'&&block.activity==='competition'&&block.range&&championshipDraw(block.category)&&
     /\bPRE[ -]?NOVICE\s+(?:MEN|WOMEN)\b/i.test(block.category)&&!programOf(block.category)){
     // The Nov. 23 Wasaga PDF omits “Short” from these blocks. The official short draw starts on this date.
