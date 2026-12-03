@@ -1,18 +1,18 @@
 import type {LiveEvent} from './club-types.ts';
 import {outboxStatement} from './member-messages.ts';
 import {nowISO} from './member-access.ts';
-import {officialUpdate} from './official-updates.ts';
+import {announcedStartingOrders,officialSkaterOrders,officialUpdate} from './official-updates.ts';
 import {categoryCompatible,groupOf} from './official-parser.ts';
 
 export function officialSnapshot(event: LiveEvent | null, skaterId: string) {
   if (!event) return null;
   const entries = event.participants.filter(row => row.skaterIds.includes(skaterId)).map(row => ({name: row.name, category: row.category, club: row.club})).sort((first, second) => JSON.stringify(first).localeCompare(JSON.stringify(second)));
-  const orders = (event.startingOrders || []).filter(row => row.skaterIds.includes(skaterId)).map(row => ({name: row.name, category: row.category, program: row.program, startNumber: row.startNumber, warmupGroup: row.warmupGroup, individualTime: row.individualTime})).sort((first, second) => JSON.stringify(first).localeCompare(JSON.stringify(second)));
+  const orders = officialSkaterOrders(event,skaterId);
   if (!entries.length && !orders.length) return null;
   const blocks = event.blocks.filter(block => {
     return entries.some(entry=>categoryCompatible(entry.category,block.category)&&(groupOf(entry.category)===null||block.group==null||groupOf(entry.category)===block.group||new RegExp('\\bGROUPS?\\s*\\d+\\s*(?:&|AND)\\s*'+groupOf(entry.category)+'\\b','i').test(block.category)));
   }).map(block => ({date: block.date, start: block.start, end: block.end, rink: block.rink, category: block.category, activity: block.activity})).sort((first, second) => JSON.stringify(first).localeCompare(JSON.stringify(second)));
-  return {event: event.name, start: event.start, end: event.end, venue: event.venue, timezone: event.timezone, officialNotice: event.updateText, entries, blocks, orders};
+  return {event: event.name, start: event.start, end: event.end, venue: event.venue, timezone: event.timezone, officialNotice: event.updateText, startingOrdersPublished:announcedStartingOrders(event), entries, blocks, orders};
 }
 export function eventWriteStatements(database: D1Database, event: LiveEvent, previous: LiveEvent | null) {
   const time = nowISO();

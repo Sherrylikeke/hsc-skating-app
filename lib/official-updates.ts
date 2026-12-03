@@ -3,14 +3,26 @@ import {AccessError,nowISO,scheduleSkaterIds} from './member-access.ts';
 import type {Member} from './member-access.ts';
 import type {LiveEvent} from './club-types.ts';
 
-export type OfficialUpdate={changeId:string;eventId:string;eventName:string;skaterName:string;source:string;checkedAt:string;entryChanged:boolean;scheduleChanged:boolean;removed:boolean;categories:string[];sessions:Array<{date:string;start:string;end:string;rink:string;category:string}>;result?:{rank:number|string|null;totalScore:number|string|null;withdrawn:boolean;revised:boolean}};
+export type OfficialUpdate={changeId:string;eventId:string;eventName:string;skaterName:string;source:string;checkedAt:string;entryChanged:boolean;scheduleChanged:boolean;startingOrderPublished?:boolean;startingOrderChanged?:boolean;removed:boolean;categories:string[];sessions:Array<{date:string;start:string;end:string;rink:string;category:string}>;result?:{rank:number|string|null;totalScore:number|string|null;withdrawn:boolean;revised:boolean}};
 export type OfficialNotice={id:string;skater_id:string;read_at:string|null;created_at:string;payload:OfficialUpdate};
+export function announcedStartingOrders(event:LiveEvent|null){
+  return !!event?.documents.some(doc=>doc.kind==='start-order')&&
+    /\b(?:start|starting) orders? (?:has |have )?(?:now )?(?:been )?(?:posted|published)\b/i.test(event.updateText);
+}
+export function officialSkaterOrders(event:LiveEvent|null,skaterId:string){
+  return (event?.startingOrders||[]).filter(row=>row.skaterIds.includes(skaterId))
+    .map(({name,category,program,startNumber,warmupGroup,individualTime})=>({name,category,program,startNumber,warmupGroup,individualTime}))
+    .sort((first,second)=>JSON.stringify(first).localeCompare(JSON.stringify(second)));
+}
 export function officialUpdate(event:LiveEvent,previous:LiveEvent|null,skaterId:string,changeId:string):OfficialUpdate{
   const entries=(source:LiveEvent|null)=>source?.participants.filter(p=>p.skaterIds.includes(skaterId)).map(({name,category})=>({name,category})).sort((a,b)=>a.category.localeCompare(b.category))||[];
   const after=entries(event),before=entries(previous),name=after[0]?.name||before[0]?.name||event.startingOrders?.find(o=>o.skaterIds.includes(skaterId))?.name||'';
   const sessions=(source:LiveEvent|null)=>source?scheduleRows([{...source,participants:source.participants.filter(entry=>entry.skaterIds.includes(skaterId))}],[{id:skaterId,name,coach:''}]).filter(row=>!row.uncertain).map(({date,start,end,rink,category})=>({date,start,end,rink,category})):[];
   const current=sessions(event);
-  return {changeId,eventId:event.id,eventName:event.name,skaterName:name,source:event.url,checkedAt:event.detailCheckedAt||event.checkedAt,entryChanged:JSON.stringify(after)!==JSON.stringify(before),scheduleChanged:JSON.stringify(current)!==JSON.stringify(sessions(previous)),removed:!after.length&&!event.startingOrders?.some(o=>o.skaterIds.includes(skaterId)),categories:after.map(e=>e.category),sessions:current};
+  const startingOrderPublished=announcedStartingOrders(event)&&!announcedStartingOrders(previous);
+  const startingOrderChanged=JSON.stringify(officialSkaterOrders(event,skaterId))!==JSON.stringify(officialSkaterOrders(previous,skaterId));
+  const checkedAt=startingOrderPublished&&!startingOrderChanged?event.linksCheckedAt||event.checkedAt:event.detailCheckedAt||event.checkedAt;
+  return {changeId,eventId:event.id,eventName:event.name,skaterName:name,source:event.url,checkedAt,entryChanged:JSON.stringify(after)!==JSON.stringify(before),scheduleChanged:JSON.stringify(current)!==JSON.stringify(sessions(previous)),startingOrderPublished,startingOrderChanged,removed:!after.length&&!event.startingOrders?.some(o=>o.skaterIds.includes(skaterId)),categories:after.map(e=>e.category),sessions:current};
 }
 export async function officialRecipientMap(database:D1Database){
   const {results}=await database.prepare("SELECT * FROM hsc_members WHERE status IN ('active','club-viewer')").all<Member>();

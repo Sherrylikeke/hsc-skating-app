@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {parseStartingOrderPdf,parseStartingOrderHtml,orderFor} from '../lib/starting-order.ts';
 import {discoverDocuments,parseScheduleDocument,scheduleRows} from '../lib/official-parser.ts';
 import {readOfficialPdfItems} from '../lib/official-pdf.ts';
-import {selectStartingOrderDocuments} from '../lib/starting-order-selection.ts';
+import {selectStartingOrderDocuments,startingOrdersInDirectory} from '../lib/starting-order-selection.ts';
 import {coachTimingEstimate} from '../lib/coach-timing.ts';
-import {STARTING_DRAW_VERSION} from '../lib/club-types.ts';
+import {STARTING_DRAW_READER_VERSION,STARTING_DRAW_VERSION} from '../lib/club-types.ts';
 import {clubEventResponse} from '../lib/club-response.ts';
 const fixture=JSON.parse(fs.readFileSync('tests/fixtures/provincials-2026-pre-novice-men-start-order-items.json','utf8'));
 const roster=[{id:'cyrus',name:'Cyrus Huang'},{id:'nathaniel',name:'Nathaniel',identityPending:true}];
@@ -88,10 +88,23 @@ const documents=Array.from({length:9},(_,index)=>({kind:'start-order',url:keswic
 const participants=[{skaterIds:['sydney'],sourceUrl:keswickBase.replace('https://','https://www.')+'27KesSTAR5WomenU13Group8EL.pdf'}];
 const firstBatch=selectStartingOrderDocuments(documents,participants);
 assert.equal(firstBatch.length,4);assert.equal(firstBatch[0].url,documents[8].url);
-for(const document of firstBatch){document.attemptedAt='2026-11-09T20:00:00Z';document.error='fixture failed read';}
+for(const document of firstBatch){document.attemptedAt='2026-11-09T20:00:00Z';document.attemptedParserVersion=STARTING_DRAW_READER_VERSION;document.error='fixture failed read';}
 const secondBatch=selectStartingOrderDocuments(documents,participants);
 assert.equal(secondBatch.length,4);assert.ok(secondBatch.every(document=>!document.attemptedAt));
 const upgraded=documents.map(document=>({...document,error:undefined,attemptedAt:'2026-11-01',checkedAt:'2026-11-01',parserVersion:STARTING_DRAW_VERSION}));
 upgraded[8].parserVersion='starting-draw-2';
 assert.equal(selectStartingOrderDocuments(upgraded,participants)[0].url,upgraded[8].url);
+const splitPdf=[['Free Skating - STAR 7 - Women - U12 - Grp 1',260,579],['Short Program',357,561],
+  ['Starting Order',334,537],['Starting Order',36,482],['Warm-Up Group',159,482],['Name',298,482],
+  ['Club',421,482],['1',36,464],['1',159,464],['Fixture Skater',298,464],['Hamilton SC',421,464],
+  ['2',159,447],['Withdrawn Skater',298,447],['Hamilton SC',421,447]].map(([str,x,y])=>({str,x,y}));
+const splitDraw=parseStartingOrderPdf([splitPdf],url,[{name:'Fixture Skater',id:'split'}]);
+assert.equal(splitDraw.length,1,'Warm-up number must not become a starting number');
+assert.equal(orderFor(splitDraw,'split','STAR 7 WOMEN U12 GROUP 1').startNumber,1);
+assert.equal(splitDraw[0].warmupGroup,1);
+assert.equal(orderFor(splitDraw,'split','STAR 7 WOMEN U12 GROUP 2'),undefined);
+const dir='https://skateontario.org/results/27STRAT/';
+const drawIndex=startingOrdersInDirectory('<span class="category-name">Free Skating - STAR 7 - Women - U12 - Grp 2</span><a href="other.pdf">Starting Order</a>'+
+  '<span class="category-name">Free Skating - STAR 7 - Women - U12 - Grp 1</span><a href="related.pdf">Starting Order</a>',dir,dir);
+assert.equal(selectStartingOrderDocuments(drawIndex,[{category:'STAR 7 Women U12 Group 1',skaterIds:['split']}])[0].url,dir+'related.pdf');
 console.log('PDF visual heat boundaries, continuous blocks, unequal group sizes, explicit labels, scaled layouts and Sydney estimated 16:50 warm-up / 17:00 skate verified; irregular, wrapped, incomplete and multipage layouts stay pending; stale cached draws reparse before current documents.');

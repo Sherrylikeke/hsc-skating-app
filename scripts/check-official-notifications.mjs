@@ -68,4 +68,19 @@ database.database.prepare("UPDATE hsc_outbox SET available_at='2000-01-01T00:00:
 await drainOutbox(database);
 assert.deepEqual(await listOfficialNotices(database,members.approved),[],'A late retry must not deliver a change already read in the notification center');
 assert.ok((await listOfficialNotices(database,members.viewer)).some(row=>row.payload.sessions[0].start==='09:00'));
+const drawUrl='https://skateontario.org/results/fixture/order.pdf';
+const posted={...latest,updateText:'Start Orders have been posted.',linksCheckedAt:'2026-11-18T19:00:00Z',
+ documents:[{kind:'start-order',url:drawUrl,label:'Starting Order'}]};
+await database.batch(eventWriteStatements(database,posted,latest));
+await drainOutbox(database);
+const sources=(await listOfficialNotices(database,members.viewer)).filter(row=>row.payload.startingOrderPublished);
+assert.equal(sources.length,1);
+assert.equal(sources[0].payload.checkedAt,posted.linksCheckedAt);
+assert.equal(sources[0].payload.startingOrderChanged,false);
+assert.deepEqual(await listOfficialNotices(database,members.other),[]);
+const parsedDraw={...posted,startingOrders:[{name:'Fixture Skater',category:'STAR 2 Group 1 Free Program',program:'free',startNumber:2,warmupGroup:1,individualTime:null,sourceUrl:drawUrl,skaterIds:['SK-A']}]};
+await database.batch(eventWriteStatements(database,parsedDraw,posted));
+await database.batch(eventWriteStatements(database,parsedDraw,parsedDraw));
+await drainOutbox(database);
+assert.equal((await listOfficialNotices(database,members.viewer)).filter(row=>row.payload.startingOrderChanged).length,1);
 database.database.close();console.log(JSON.stringify({mySkaterOnly:true,publicViewerSupported:true,noPrivateAccessGranted:true,removedPreferenceHidesUpdates:true,readOwnershipAndPersistence:true,scheduleChangesAndRetryDeduplicated:true,productionWrites:0}));

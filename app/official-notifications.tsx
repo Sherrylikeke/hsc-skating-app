@@ -47,13 +47,15 @@ export default function OfficialNotifications(){
     </button>
     {open&&<section id="official-update-panel" className="official-update-panel" aria-label={text('Updates for My Skaters','我的选手更新')}>
       <header><h2>{text('My skater updates','我的选手更新')}</h2><button type="button" aria-label={text('Close notifications','关闭通知')} onClick={()=>setOpen(false)}><X size={18}/></button></header>
-      <p>{text('Official entries, schedules and results. Times are Eastern (ET).','官方报名、赛程和成绩。时间为东部时间（ET）。')}</p>
+      <p>{text('Official entries, schedules, starting orders and results. Times are Eastern (ET).','官方报名、赛程、出场顺序和成绩。时间为东部时间（ET）。')}</p>
       {error&&<p role="status">{text('Could not refresh notifications. Try again.','暂时无法更新通知，请重试。')}</p>}
       {!notices.length&&!error&&<p>{text('No updates for My Skaters yet.','我的选手暂时没有更新。')}</p>}
       <div className="official-update-list">{notices.map(notice=>{
-        const {result,removed,scheduleChanged,entryChanged,categories,sessions,skaterName,eventName,eventId,source}=notice.payload;
+        const {result,removed,scheduleChanged,entryChanged,startingOrderPublished,startingOrderChanged,categories,sessions,skaterName,eventName,eventId,source}=notice.payload;
         const title=result?(result.revised?text('Official result updated','官方成绩已更新'):text('Official result published','官方成绩已发布'))
           :removed?text('Entry removed or changed; check the official source.','官方报名已移除或更改，请核对。')
+          :startingOrderChanged?text('Official starting order updated','官方出场顺序已更新')
+          :startingOrderPublished?text('Starting orders posted by the organizer','主办方已发布出场顺序')
           :scheduleChanged?text('Official schedule updated','官方赛程已更新')
           :entryChanged?text('Official entry or group updated','官方报名或分组已更新')
           :text('Official event information updated','官方赛事资料已更新');

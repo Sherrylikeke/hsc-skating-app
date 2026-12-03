@@ -46,6 +46,17 @@ for(let round=0;round<13;round++){
 assert.ok(events.every(e=>e.linksAttemptedAt));
 const expired={...event,id:'expired',end:'2026-11-15'},distant={...event,id:'distant',start:'2027-12-01',end:'2027-12-02'};
 assert.deepEqual(selectLinkEvents([expired,distant,event],'2026-11-16').map(e=>e.id),[event.id]);
+const directory='https://skateontario.org/results/27STRAT/';
+const drawPdf={kind:'start-order',url:directory+'star2.pdf',label:'Starting Order',category:'STAR 2 Group 1',sourceDirectoryUrl:directory,checkedAt:now};
+const drawPage='<a href="'+directory+'">Start Orders</a>';
+const cached=await refreshEventLinks({...event,documents:[drawPdf]},now,async()=>drawPage);
+assert.deepEqual(cached.documents,[drawPdf],'Link discovery retains verified directory documents and progress');
+const watched={...event,id:'watched',linksAttemptedAt:now};
+const ordinarySites=events.slice(0,4);
+assert.equal(selectLinkEvents([...ordinarySites,watched],'2026-11-16')[0].id,'watched');
+assert.equal(selectLinkEvents([...ordinarySites,watched],'2026-11-16').length,4);
+const queued={...event,id:'new-draw',start:'2026-12-14',end:'2026-12-15',detailCheckedAt:now,documents:[{kind:'start-order',url:directory,label:'Start Orders'}]};
+assert.equal(selectDetailEvents([event,{...event,id:'second',start:'2026-12-12'},queued],'2026-11-16',recent)[0].id,queued.id);
 checks.push('37 active events rotate within 13 successful rounds; failed attempts move on and ended/out-of-window events do not consume slots');
 const ordinary=clubEventResponse({...refreshed,linksError:'internal-source-error'},false),admin=clubEventResponse(refreshed,true);
 assert.ok(ordinary.documents.some(d=>d.url===schedule));assert.equal(ordinary.needsReview,true);

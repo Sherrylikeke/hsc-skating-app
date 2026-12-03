@@ -32,16 +32,26 @@ export function resolvedSourceUrl(bytes:Uint8Array,requested:string){
 }
 
 // Page links rotate independently of the more expensive PDF/entry imports.
-export function selectLinkEvents<T extends Pick<LiveEvent,'id'|'start'|'end'|'linksAttemptedAt'|'linksCheckedAt'|'detailCheckedAt'>>(events:T[],today:string):T[]{
+type LinkEvent=Pick<LiveEvent,'id'|'start'|'end'|'linksAttemptedAt'|'linksCheckedAt'|'detailCheckedAt'>&
+  Partial<Pick<LiveEvent,'participants'>>;
+export function selectLinkEvents<T extends LinkEvent>(events:T[],today:string):T[]{
   const cutoff=new Date(today+'T12:00:00Z');cutoff.setUTCDate(cutoff.getUTCDate()+183);
+  const soon=new Date(today+'T12:00:00Z');soon.setUTCDate(soon.getUTCDate()+21);
   const attempted=(event:T)=>event.linksAttemptedAt||event.linksCheckedAt||event.detailCheckedAt||'';
-  return events.filter(event=>event.end>=today&&event.start<=cutoff.toISOString().slice(0,10))
-    .sort((a,b)=>attempted(a).localeCompare(attempted(b))||a.start.localeCompare(b.start)||a.id.localeCompare(b.id)).slice(0,3);
+  const available=events.filter(event=>event.end>=today&&event.start<=cutoff.toISOString().slice(0,10))
+    .sort((a,b)=>attempted(a).localeCompare(attempted(b))||a.start.localeCompare(b.start)||a.id.localeCompare(b.id));
+  const near=available.filter(event=>event.start<=soon.toISOString().slice(0,10)&&event.participants?.some(entry=>entry.skaterIds.length)).slice(0,3);
+  return [...near,...available.filter(event=>!near.includes(event)).slice(0,3)];
 }
 
 export async function refreshEventLinks(event:LiveEvent,now:string,readPage:(url:string)=>Promise<string>):Promise<LiveEvent>{
   try{
-    const {documents,savedInterimEntry}=discoverEventDocuments(event,await readPage(event.url));
+    const {documents:pageDocuments,savedInterimEntry}=discoverEventDocuments(event,await readPage(event.url));
+    const directories=new Set(pageDocuments.filter(doc=>doc.kind==='start-order'||doc.kind==='results').map(doc=>doc.url));
+    const pageUrls=new Set(pageDocuments.map(doc=>doc.url));
+    const cached=event.documents.filter(doc=>doc.kind==='start-order'&&doc.sourceDirectoryUrl&&directories.has(doc.sourceDirectoryUrl)&&!pageUrls.has(doc.url));
+    const expanded=new Set(cached.map(doc=>doc.sourceDirectoryUrl));
+    const documents=[...pageDocuments.filter(doc=>doc.kind!=='start-order'||!expanded.has(doc.url)),...cached];
     const scheduleStatus=!event.blocks.length&&documents.some(document=>document.kind==='schedule')?'已发现官网赛程链接，文件内容等待核对':event.scheduleStatus;
     return {...event,documents,savedInterimEntry,scheduleStatus,linksAttemptedAt:now,linksCheckedAt:now,linksError:undefined};
   }catch(error){

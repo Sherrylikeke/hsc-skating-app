@@ -51,15 +51,23 @@ function applyLayoutWarmups(items:PdfItem[],lines:DrawLine[],entries:LayoutEntry
 export function parseStartingOrderPdf(pages:PdfItem[][],url:string,roster:Roster):StartingOrder[]{
   const output:StartingOrder[]=[];let warmup:number|null=null;let category='';
   pages.forEach((items,page)=>{const text=items.map(i=>i.str).join(' ');if(!/starting\s*order/i.test(text))return;
-    const heading=items.find(i=>categoryKey(i.str)&&programOf(i.str))??items.find(i=>categoryKey(i.str)&&scheduledProgram(i.str));
-    const nextCategory=heading?.str.trim()||category;if(nextCategory!==category)warmup=null;category=nextCategory;if(!category)return;
     const nameHeader=items.find(i=>/^name$/i.test(i.str.trim()));const clubHeader=items.find(i=>/^club$/i.test(i.str.trim()));if(!nameHeader||!clubHeader)return;
+    const numberHeader=items.find(i=>/^starting\s+order$/i.test(i.str.trim())&&Math.abs(i.y-nameHeader.y)<3&&i.x<nameHeader.x);
     const warmHeader=items.find(i=>/warm.?up\s*group/i.test(i.str)&&Math.abs(i.y-nameHeader.y)<3);
     const timeHeader=items.find(i=>/^(?:start\s*)?time$/i.test(i.str.trim())&&Math.abs(i.y-nameHeader.y)<3);
+    // The newer results export prints the segment directly below the category.
+    const segment=numberHeader&&items.find(i=>i.y>nameHeader.y&&/^(?:Short Program|Free Program|Rhythm Dance|Free Dance|Pattern Dance|Artistic(?: Program)?|Elements(?: Event)?)$/i.test(i.str.trim()));
+    const splitHeading=segment&&items.find(i=>i.y>segment.y&&i.y-segment.y<35&&categoryKey(i.str));
+    const heading=items.find(i=>categoryKey(i.str)&&programOf(numberHeader?i.str.replace(/^Free Skating\s+-\s+/i,''):i.str))??
+      (!numberHeader?items.find(i=>categoryKey(i.str)&&scheduledProgram(i.str)):undefined);
+    const nextCategory=segment&&splitHeading
+      ? splitHeading.str.trim().replace(/^(?:Free Skating|Singles)\s+-\s+/i,'')+' '+segment.str.trim()
+      : heading?.str.trim()||category;
+    if(nextCategory!==category)warmup=null;category=nextCategory;if(!category)return;
     const lines:DrawLine[]=[],layout:LayoutEntry[]=[];let explicitWarmup=!!warmHeader;
     for(const i of items.filter(i=>i.str.trim()&&i.y<nameHeader.y-3&&i.y>35).sort((a,b)=>b.y-a.y)){let line=lines.find(l=>Math.abs(l.y-i.y)<2);if(!line){line={y:i.y,items:[]};lines.push(line);}line.items.push(i);}
     for(const line of lines){const lineText=line.items.sort((a,b)=>a.x-b.x).map(i=>i.str).join(' ');const explicit=lineText.match(/^warm[- ]?up\s+group\s*[:#]?\s*(\d+)$/i);if(explicit){warmup=Number(explicit[1]);explicitWarmup=true;continue;}
-      const number=line.items.find(i=>i.x<nameHeader.x-3&&/^\d+$/.test(i.str.trim()));const name=line.items.filter(i=>i.x>=nameHeader.x-2&&i.x<clubHeader.x-5).map(i=>i.str).join(' ').trim();if(!number||!name)continue;
+      const number=line.items.find(i=>i.x<nameHeader.x-3&&(!numberHeader||Math.abs(i.x-numberHeader.x)<18)&&/^\d+$/.test(i.str.trim()));const name=line.items.filter(i=>i.x>=nameHeader.x-2&&i.x<clubHeader.x-5).map(i=>i.str).join(' ').trim();if(!number||!name)continue;
       const warmCell=warmHeader?line.items.find(i=>Math.abs(i.x-warmHeader.x)<15&&/^\d+$/.test(i.str.trim())):undefined;
       const timeCell=timeHeader?line.items.find(i=>Math.abs(i.x-timeHeader.x)<15&&/^\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?$/i.test(i.str.trim())):undefined;
       const order=row(name,category,Number(number.str),warmCell?Number(warmCell.str):warmup,timeCell?.str.trim()||null,url,page+1,roster);
