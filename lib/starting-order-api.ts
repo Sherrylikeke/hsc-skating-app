@@ -4,7 +4,15 @@ import type {StartingOrder,Participant} from './club-types';
 type Roster=Array<{id:string;name:string;identityPending?:boolean}>;
 type ReadBytes=(url:string,maxBytes?:number)=>Promise<Uint8Array>;
 type ApiCategory={categoryId:string;categoryDescription?:string;categoryGivenName?:string;categoryName?:string;disciplineName?:string;categoryLabels?:Array<{categoryLabelDefinition?:{categoryLabelDefinitionName?:string}}>;skatingcategorydefinitions?:{name?:string}};
-type ApiSegment={segmentId:string;segmentName:string;patternDance?:string;warmUpTime?:number};
+type ApiSegment={segmentId:string;segmentName:string;patternDance?:string;warmUpTime?:number;warmUpGroupMaxSize?:number;performanceOrder?:number;resultsAuthorized?:boolean;resultsVisible?:boolean;segmentStatus?:string};
+type ApiEntry=Record<string,unknown>;
+const positiveInteger=(value:unknown):value is number=>typeof value==='number'&&Number.isSafeInteger(value)&&value>0;
+const withdrawn=(entry:ApiEntry)=>/WITHDRAW|DNS|DISQUAL/i.test(String(entry.competitorStatus||''));
+function apiEntries(payload:unknown){
+  const entries=(payload as {CompetitorEntries?:ApiEntry[]})?.CompetitorEntries;
+  if(!Array.isArray(entries)||entries.length>500)throw Error('官方出场接口格式待核对');
+  return entries;
+}
 const uuid=(value:unknown)=>typeof value==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
 export function startingOrderApp(html:string,url:string){
   const origin=new URL(url);if(origin.protocol!=='https:'||!['skatingresults.ca','www.skatingresults.ca'].includes(origin.hostname))return null;
@@ -23,27 +31,55 @@ export function startingCategory(category:ApiCategory){
   return label.trim();
 }
 export function parseApiStartingOrder(payload:unknown,category:string,segment:ApiSegment,documentUrl:string,roster:Roster):StartingOrder[]{
-  const entries=(payload as {CompetitorEntries?:Array<Record<string,unknown>>})?.CompetitorEntries;
-  if(!Array.isArray(entries)||entries.length>500)throw Error('官方出场接口格式待核对');
+  const entries=apiEntries(payload);
   const fullCategory=category+' - '+segment.segmentName+(segment.patternDance?' - '+segment.patternDance:'');
   const warmupSeconds=segment.warmUpTime;
   const timing=typeof warmupSeconds==='number'&&Number.isSafeInteger(warmupSeconds)&&warmupSeconds>0?{warmupSeconds}:{};
-  const validNumber=(value:unknown):value is number=>typeof value==='number'&&Number.isSafeInteger(value)&&value>0;
-  const withdrawn=(entry:Record<string,unknown>)=>/WITHDRAW|DNS|DISQUAL/i.test(String(entry.competitorStatus||''));
   const active=entries.filter(entry=>!withdrawn(entry));
-  const numbered=entries.map(entry=>entry.sortOrder).filter(validNumber);
-  const complete=active.length>0&&active.length===entries.length&&active.every(entry=>validNumber(entry.sortOrder)&&typeof entry.competitorName==='string'&&entry.competitorName.trim())&&
+  const numbered=entries.map(entry=>entry.sortOrder).filter(positiveInteger);
+  const complete=active.length>0&&active.every(entry=>positiveInteger(entry.sortOrder)&&typeof entry.competitorName==='string'&&entry.competitorName.trim())&&
     new Set(numbered).size===numbered.length&&Math.max(...numbered)===numbered.length;
-  const draw=complete?{drawComplete:true,withdrawnCount:0}:{};
+  const draw=complete?{drawComplete:true,withdrawnCount:entries.length-active.length,
+    withdrawnStartNumbers:entries.filter(withdrawn).map(entry=>entry.sortOrder).filter(positiveInteger)}:{};
   return entries.flatMap(entry=>{
-    const number=entry.sortOrder;if(!validNumber(number)||withdrawn(entry))return [];
+    const number=entry.sortOrder;if(!positiveInteger(number)||withdrawn(entry))return [];
     const name=String(entry.competitorName||'').trim();if(!name)return [];
     const skaterIds=name.split(/\s*\/\s*/).flatMap(part=>{const matches=roster.filter(s=>!s.identityPending&&normalizeName(s.name)===normalizeName(part));return matches.length===1?[matches[0].id]:[];});
     const warmup=entry.warmUpGroup;
-    return [{id:documentUrl+'|'+segment.segmentId+'|'+name,name,category:fullCategory,program:programOf(fullCategory),startNumber:number,warmupGroup:validNumber(warmup)?warmup:null,...timing,...draw,individualTime:null,sourceUrl:documentUrl.split('#')[0]+'#/seg/'+segment.segmentId+'/start',sourceDocumentUrl:documentUrl,sourceSegmentId:segment.segmentId,page:0,skaterIds}];
+    return [{id:documentUrl+'|'+segment.segmentId+'|'+name,name,category:fullCategory,program:programOf(fullCategory),startNumber:number,warmupGroup:positiveInteger(warmup)?warmup:null,...timing,...draw,individualTime:null,sourceUrl:documentUrl.split('#')[0]+'#/seg/'+segment.segmentId+'/start',sourceDocumentUrl:documentUrl,sourceSegmentId:segment.segmentId,page:0,skaterIds}];
   });
 }
-export async function importStartingOrderApp(html:string,documentUrl:string,roster:Roster,participants:Participant[],previous:StartingOrder[],read:ReadBytes){
+function estimateFreeOrder(short:ApiSegment,free:ApiSegment,shortEntries:ApiEntry[],freeEntries:ApiEntry[],category:string,documentUrl:string,roster:Roster):StartingOrder[]{
+  if(short.performanceOrder!==1||free.performanceOrder!==2||short.resultsAuthorized!==true||short.resultsVisible!==true||
+    short.segmentStatus!=='COMPLETE'||free.segmentStatus!=='PENDING'||!positiveInteger(free.warmUpGroupMaxSize)||free.warmUpGroupMaxSize>6)return [];
+  const identity=(entry:ApiEntry)=>normalizeName(typeof entry.competitorName==='string'?entry.competitorName:'');
+  const shortNames=new Set(shortEntries.map(identity));
+  const freeNames=new Set(freeEntries.map(identity));
+  if(shortNames.has('')||freeNames.has('')||shortNames.size!==shortEntries.length||freeNames.size!==freeEntries.length||
+    shortNames.size!==freeNames.size||[...freeNames].some(name=>!shortNames.has(name)))return [];
+  const ranks=new Map<string,number>();
+  for(const entry of shortEntries){
+    if(withdrawn(entry))continue;
+    if(entry.competitorStatus!=='SCORED'||!positiveInteger(entry.segmentRank))return [];
+    ranks.set(identity(entry),entry.segmentRank);
+  }
+  if(new Set(ranks.values()).size!==ranks.size||Math.max(...ranks.values())!==ranks.size)return [];
+  const skating=freeEntries.filter(entry=>!withdrawn(entry));
+  if(!skating.length||skating.some(entry=>entry.competitorStatus!=='ACTIVE'||entry.sortOrder!=null||entry.warmUpGroup!=null||!ranks.has(identity(entry))))return [];
+  skating.sort((first,second)=>ranks.get(identity(second))!-ranks.get(identity(first))!);
+  // Rule 3.2: balance the smallest number of heats, with extra skaters in the later heats.
+  const groups=Math.ceil(skating.length/free.warmUpGroupMaxSize);
+  const smaller=Math.floor(skating.length/groups),largerGroups=skating.length%groups;
+  let group=1,groupEnd=smaller;
+  const estimated=skating.map((entry,index)=>{
+    if(index===groupEnd){group++;groupEnd+=smaller+(group>groups-largerGroups?1:0);}
+    return {...entry,sortOrder:index+1,warmUpGroup:group};
+  });
+  return parseApiStartingOrder({CompetitorEntries:[...estimated,...freeEntries.filter(withdrawn).map(entry=>({...entry,sortOrder:null}))]},category,free,documentUrl,roster)
+    .map(order=>({...order,estimatedFromShort:true,sourceUrl:documentUrl.split('#')[0]}));
+}
+
+export async function importStartingOrderApp(html:string,documentUrl:string,roster:Roster,participants:Participant[],previous:StartingOrder[],read:ReadBytes,reverseSinglesFreeOrder=false){
   const app=startingOrderApp(html,documentUrl);if(!app)return null;
   const json=async(path:string)=>JSON.parse(new TextDecoder().decode(await read(app.api+'/'+path,3_000_000)));
   const categories=(await json('event/'+app.eventId+'/categories')).Categories as ApiCategory[];
@@ -51,15 +87,27 @@ export async function importStartingOrderApp(html:string,documentUrl:string,rost
   const related=participants.filter(p=>p.skaterIds.length);
   const targets=categories.filter(c=>uuid(c.categoryId)&&related.some(p=>categoryCompatible(p.category,startingCategory(c))&&(groupOf(p.category)===null||groupOf(startingCategory(c))===null||groupOf(p.category)===groupOf(startingCategory(c)))));
   if(targets.length>12)throw Error('关联出场类别超过本轮已验证范围，保留旧资料');
-  const sources:Array<{category:string;segment:ApiSegment}>=[];
+  const sources:Array<{category:string;segment:ApiSegment;short?:ApiSegment}>=[];
   for(const category of targets){const segments=(await json('category/'+category.categoryId+'/segments')).Segments as ApiSegment[];
     if(!Array.isArray(segments)||segments.length>4)throw Error('官方项目接口格式待核对');
-    for(const segment of segments)if(uuid(segment.segmentId)&&programOf(segment.segmentName))sources.push({category:startingCategory(category),segment});
+    const label=startingCategory(category);
+    const short=reverseSinglesFreeOrder&&category.disciplineName==='Singles'&&segments.length===2
+      ?segments.find(segment=>uuid(segment.segmentId)&&programOf(segment.segmentName)==='short'):undefined;
+    for(const segment of segments)if(uuid(segment.segmentId)&&programOf(segment.segmentName))sources.push({category:label,segment,short});
   }
   if(sources.length>24)throw Error('关联出场项目超过本轮已验证范围，保留旧资料');
   let orders=[...previous];const errors:string[]=[];
-  for(const source of sources){try{const payload=await json('segment/'+source.segment.segmentId+'/entries');const parsed=parseApiStartingOrder(payload,source.category,source.segment,documentUrl,roster);
-    orders=[...orders.filter(o=>o.sourceSegmentId!==source.segment.segmentId),...parsed];
+  const shortResults=new Map<string,ApiEntry[]>();
+  const freeLast=(source:typeof sources[number])=>Number(programOf(source.segment.segmentName)==='free');
+  for(const source of sources.sort((a,b)=>freeLast(a)-freeLast(b))){try{
+    const payload=await json('segment/'+source.segment.segmentId+'/entries');const parsed=parseApiStartingOrder(payload,source.category,source.segment,documentUrl,roster);
+    if(source.short?.segmentId===source.segment.segmentId)shortResults.set(source.segment.segmentId,apiEntries(payload));
+    if(!parsed.length&&orders.some(o=>o.sourceSegmentId===source.segment.segmentId&&!o.estimatedFromShort))continue;
+    if(!parsed.length&&source.short&&freeLast(source)&&!shortResults.has(source.short.segmentId))continue;
+    const shortEntries=source.short&&shortResults.get(source.short.segmentId);
+    const current=!parsed.length&&source.short&&shortEntries&&freeLast(source)
+      ?estimateFreeOrder(source.short,source.segment,shortEntries,apiEntries(payload),source.category,documentUrl,roster):parsed;
+    orders=[...orders.filter(o=>o.sourceSegmentId!==source.segment.segmentId),...current];
   }catch{errors.push(source.category+' '+source.segment.segmentName+' 的出场顺序待核对');}}
   return {orders,errors,segments:sources.length};
 }

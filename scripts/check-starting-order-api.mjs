@@ -31,7 +31,7 @@ function timing(number, data=memberEvent) {
   const row={...shortRow,id:data.id+'|'+shortRow.skaterId+'|'+block.id,startingOrder:target};
   return coachTimingEstimate(row,data);
 }
-assert.equal(timing(1),null); // #5 withdrew; the source no longer contains a complete first block.
+assert.deepEqual(timing(1),{warmup:'09:30',start:'09:35'}); // The official draw explicitly accounts for the #5 withdrawal.
 assert.deepEqual(coachTimingEstimate(shortRow,memberEvent),{warmup:'11:15',start:'11:35'});
 assert.deepEqual(timing(21),{warmup:'11:45',start:'11:50'});
 assert.equal(shortRow.startingOrder.individualTime,null);
@@ -57,7 +57,7 @@ assert.equal(timing(19,vary(o=>({...o,startNumber:o.startNumber===18?17:o.startN
 assert.equal(timing(19,vary(o=>o,{category:shortBlock.category+' (Shared Warm-up)'})),null);
 assert.equal(timing(19,vary(o=>o,{end:'11:24'})),null);
 assert.equal(timing(19,vary(o=>o,{range:[17,25]})),null); // same warm-up group straddles the start
-const full=vary(o=>({...o,startNumber:o.startNumber-15}),{range:null});
+const full=vary(o=>({...o,startNumber:o.startNumber-15,withdrawnCount:0,withdrawnStartNumbers:[]}),{range:null});
 full.participants=full.startingOrders.map(o=>({name:o.name,category:'Pre-Novice Men'}));
 assert.deepEqual(timing(4,full),{warmup:'11:15',start:'11:35'});
 assert.equal(timing(4,{...full,participants:full.participants.slice(1)}),null);
@@ -110,5 +110,42 @@ assert.equal(wasagaRows[0].startingOrder,undefined);
 assert.equal(wasagaRows[1].startingOrder.startNumber,25);
 assert.deepEqual(coachTimingEstimate(wasagaRows[1],wasagaEvent),{warmup:'21:25',start:'21:40'});
 assert.equal(coachTimingEstimate(wasagaRows[2],wasagaEvent),null);
+const reverseCategory={...fixture.category,categoryDescription:'Novice Women',categoryName:'Championship',disciplineName:'Singles'};
+const rankedSegment={...short,performanceOrder:1,resultsAuthorized:true,resultsVisible:true,segmentStatus:'COMPLETE'};
+const pendingSegment={...free,performanceOrder:2,segmentStatus:'PENDING',warmUpGroupMaxSize:6};
+const ranked=Array.from({length:8},(_,index)=>({competitorName:'Example '+(index+1),segmentRank:index+1,
+  competitorStatus:index===7?'WITHDRAW':'SCORED',sortOrder:index+1,warmUpGroup:1}));
+const pendingFree=ranked.map(row=>({...row,competitorStatus:row.competitorStatus==='WITHDRAW'?'WITHDRAW':'ACTIVE',sortOrder:null,warmUpGroup:null}));
+const reverseParticipants=[{category:'Novice Women Championship',skaterIds:['reverse']}];
+const reverseRoster=[{id:'reverse',name:'Example 2',coach:'Coach'}];
+const readReverse=({results=ranked,entries=pendingFree,segment=rankedSegment}={})=>async url=>new TextEncoder().encode(JSON.stringify(
+  url.endsWith('/categories')?{Categories:[reverseCategory]}:url.endsWith('/segments')?{Segments:[pendingSegment,segment]}:
+    {CompetitorEntries:url.includes(short.segmentId)?results:entries}));
+const reversed=await importStartingOrderApp(html,fixture.documentUrl,reverseRoster,reverseParticipants,[],readReverse(),true);
+const predicted=reversed.orders.filter(o=>o.estimatedFromShort);
+assert.deepEqual(predicted.map(o=>[o.name,o.startNumber,o.warmupGroup]),[
+  ['Example 7',1,1],['Example 6',2,1],['Example 5',3,1],['Example 4',4,2],['Example 3',5,2],['Example 2',6,2],['Example 1',7,2],
+]);
+const published=pendingFree.map((o,i)=>({...o,sortOrder:i<7?i+1:null,warmUpGroup:i<3?1:2}));
+const confirmed=await importStartingOrderApp(html,fixture.documentUrl,reverseRoster,reverseParticipants,reversed.orders,readReverse({entries:published}),true);
+assert.equal(confirmed.orders.find(o=>o.program==='free'&&o.skaterIds.length).startNumber,2);
+assert.ok(confirmed.orders.every(o=>!o.estimatedFromShort));
+for(const unsafe of [{results:ranked.map((r,i)=>i===1?{...r,segmentRank:1}:r)},{segment:{...rankedSegment,resultsAuthorized:false}},
+  {entries:pendingFree.slice(1)},{entries:pendingFree.map((o,i)=>i===0?{...o,sortOrder:1}:o)}]){
+  const checked=await importStartingOrderApp(html,fixture.documentUrl,reverseRoster,reverseParticipants,[],readReverse(unsafe),true);
+  assert.ok(checked.orders.every(o=>!o.estimatedFromShort));
+}
+const reverseEvent={...wasagaEvent,participants:[{...reverseParticipants[0],name:'Example 2'}],startingOrders:reversed.orders,blocks:[
+  wasagaBlock('prior','Novice Women Free Championship 1-4',friday,'12:50','13:20',[1,4]),
+  wasagaBlock('later','Novice Women Free Championship 5-7',friday,'13:35','13:53',[5,7]),
+]};
+const reverseView=clubEventResponse({...reverseEvent,documents:[]},false);
+const [continuing]=scheduleRows([reverseView],reverseRoster);
+assert.equal(continuing.startingOrder.startNumber,6);
+assert.equal(continuing.startingOrder.estimatedFromShort,true);
+assert.deepEqual(coachTimingEstimate(continuing,reverseView),{warmup:null,start:'13:41'});
+assert.equal(coachTimingEstimate(continuing,{...reverseEvent,blocks:reverseEvent.blocks.slice(1)}),null);
+const unconfirmedPractice=wasagaBlock('practice','Novice Women Free Practice 5-7',friday,'10:00','10:15',[5,7],'practice');
+assert.equal(scheduleRows([{...reverseView,blocks:[...reverseView.blocks,unconfirmedPractice]}],reverseRoster).find(row=>row.activity==='practice').uncertain,true);
 console.log('Coach timing: complete official fields, rule/meet warm-ups, ranges, breaks and pending cases verified');
 console.log(JSON.stringify({passed:6,officialStartNumber:19,warmupGroup:4,shortWindow:'2026-11-05 11:15–12:15',rink:'MOLSON RINK',individualTimeNotInvented:true,freeDrawPending:true,awardsExcluded:true,partialFailurePreserved:true,sourceBounded:true}));

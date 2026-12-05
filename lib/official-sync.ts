@@ -1,5 +1,5 @@
 import {readOfficialPdfItems} from './official-pdf';
-import {selectDetailEvents} from './sync-selection';
+import {retainOngoingEvents,selectDetailEvents} from './sync-selection';
 import {selectLinkEvents,refreshEventLinks,eventLinkSignature,resolvedSourceUrl,discoverEventDocuments,entryDocumentFor,isInterimEntry} from './event-document-sync';
 import {db,putLiveEvent,readLiveEvents,readLiveEvent,putSyncStatus,readSyncStatus,profiles} from './club-store';
 import {calendarEvent,parseScheduleDocument,competitionSchedule,scheduleRows} from './official-parser';
@@ -45,10 +45,12 @@ async function syncCalendarBody(){
       const raw=JSON.parse(new TextDecoder().decode(await source(url))) as {events?:Record<string,unknown>[];next_rest_url?:string};if(!Array.isArray(raw.events))throw new Error('官网日历格式发生变化，保留已有数据');
       gathered.push(...raw.events);url=raw.next_rest_url||'';
     }
-    const existing=new Map((await readLiveEvents()).map(event=>[event.id,event]));const incoming:LiveEvent[]=[];
+    const existing=new Map((await readLiveEvents()).map(event=>[event.id,event]));const fromCalendar:LiveEvent[]=[];
     for(const raw of gathered){const item=calendarEvent(raw,now);if(!item.name||!/^20\d\d-\d\d-\d\d$/.test(item.start)||!allowedHosts.has(new URL(item.url).hostname))continue;const previous=existing.get(item.id);
-      if(previous){incoming.push({...previous,...item,registrations:mergeRegistrations(item.registrations||[],previous.registrations||[]),offeredCategories:[...new Set([...(previous.offeredCategories||[]),...(item.offeredCategories||[])])],documents:previous.documents,participants:previous.participants,blocks:previous.blocks,entryStatus:previous.entryStatus,scheduleStatus:previous.scheduleStatus,detailCheckedAt:previous.detailCheckedAt,detailError:previous.officialModified!==item.officialModified?'官网页面有修订，名单与赛程等待复核':previous.detailError});}else incoming.push(item);
+      if(previous){fromCalendar.push({...previous,...item,registrations:mergeRegistrations(item.registrations||[],previous.registrations||[]),offeredCategories:[...new Set([...(previous.offeredCategories||[]),...(item.offeredCategories||[])])],documents:previous.documents,participants:previous.participants,blocks:previous.blocks,entryStatus:previous.entryStatus,scheduleStatus:previous.scheduleStatus,detailCheckedAt:previous.detailCheckedAt,detailError:previous.officialModified!==item.officialModified?'官网页面有修订，名单与赛程等待复核':previous.detailError});}else fromCalendar.push(item);
     }
+    // The upstream calendar filters by first day, so later days of a live meet can be absent.
+    const incoming=retainOngoingEvents(fromCalendar,existing.values(),start);
     const linkChecks=[];
     for(const candidate of selectLinkEvents(incoming,start)){
       const refreshed=await refreshEventLinks(candidate,now,async url=>new TextDecoder().decode(await source(url)));
@@ -158,7 +160,8 @@ async function syncEventBody(id:string){
         const html=/\.pdf(?:$|\?)/i.test(doc.url)?'':new TextDecoder().decode(bytes);
         if(startingOrderApp(html,doc.url)){
           const previousOrders=orders.filter(o=>(o.sourceDocumentUrl||o.sourceUrl)===doc.url);
-          const imported=await importStartingOrderApp(html,doc.url,roster,event.participants,previousOrders,source);
+          // Both Wasaga announcements explicitly specify reverse short-program results.
+          const imported=await importStartingOrderApp(html,doc.url,roster,event.participants,previousOrders,source,event.id==='SO-325458');
           if(!imported)throw Error('动态出场资料待核对');
           if(JSON.stringify(imported.orders)!==JSON.stringify(previousOrders))changed++;
           orders=[...orders.filter(o=>(o.sourceDocumentUrl||o.sourceUrl)!==doc.url),...imported.orders];
@@ -171,11 +174,11 @@ async function syncEventBody(id:string){
           if(!parsed.length)throw new Error('出场顺序格式待核对，保留上次有效资料');if(previous?.hash!==hash||JSON.stringify(parsed)!==JSON.stringify(orders.filter(order=>order.sourceUrl===doc.url)))changed++;orders=[...orders.filter(o=>o.sourceUrl!==doc.url),...parsed];
         }doc.hash=hash;doc.parserVersion=STARTING_DRAW_VERSION;doc.matchingRosterHash=matchingRosterHash;doc.checkedAt=now;delete doc.error;
       }catch(error){doc.error=message(error);errors.push(doc.error);}}
-      event.startingOrders=orders;const pending=orderDocs.filter(d=>!d.checkedAt||d.error||(d.parserVersion!==STARTING_DRAW_VERSION&&d.parserVersion!=='starting-api-1')).length;event.startingOrderStatus=pending?`已读取 ${orders.length} 条出场信息，${pending} 份文件待核对`:`已读取 ${orders.length} 条官方出场信息`;
+      event.startingOrders=orders;const estimated=orders.filter(order=>order.estimatedFromShort).length;const pending=orderDocs.filter(d=>!d.checkedAt||d.error||(d.parserVersion!==STARTING_DRAW_VERSION&&d.parserVersion!=='starting-api-1')).length;event.startingOrderStatus=`已读取 ${orders.length-estimated} 条官方出场信息`+(estimated?`，另有 ${estimated} 条预计出场信息`:'')+(pending?`，${pending} 份文件待核对`:'');
     }else event.startingOrderStatus=existing.startingOrders?.length?'官网当前未列出出场链接，保留已读取版本':'官网尚未发现 Starting Order 链接';
     event.detailError=errors.join('；')||undefined;if(!eventNeedsReview(event))event.detailSuccessAt=now;await putLiveEvent(event);await putSyncStatus({lastAttempt:now,lastSuccess:errors.length?undefined:now,error:errors.join('；')||null,entries:event.participants.filter(row=>row.skaterIds.length).length,blocks:event.blocks.length});
     const previews=scheduleRows([event],roster);
-    const preview=(row:typeof previews[number])=>({name:row.skaterName,category:row.category,date:row.date,start:row.start,end:row.end,rink:row.rink,uncertain:row.uncertain,startNumber:row.startingOrder?.startNumber,warmupGroup:row.startingOrder?.warmupGroup,individualTime:row.startingOrder?.individualTime,estimatedSkateStart:!row.startingOrder?.individualTime?coachTimingEstimate(row,event)?.start:undefined,sourceUrl:row.startingOrder?.sourceUrl});
+    const preview=(row:typeof previews[number])=>({name:row.skaterName,category:row.category,date:row.date,start:row.start,end:row.end,rink:row.rink,uncertain:row.uncertain,startNumber:row.startingOrder?.startNumber,estimatedFromShort:row.startingOrder?.estimatedFromShort,warmupGroup:row.startingOrder?.warmupGroup,individualTime:row.startingOrder?.individualTime,estimatedSkateStart:!row.startingOrder?.individualTime?coachTimingEstimate(row,event)?.start:undefined,sourceUrl:row.startingOrder?.sourceUrl});
     return {id:event.id,name:event.name,changed,rosterProfilesAdded,registrationPreview:event.registrations,participants:event.participants.length,matchedSkaters:new Set(event.participants.flatMap(row=>row.skaterIds)).size,blocks:event.blocks.length,entryFiles:entryProgress(event),startingOrderFiles:startingOrderProgress(event),startingOrderStatus:event.startingOrderStatus,entryStatus:event.entryStatus,scheduleStatus:event.scheduleStatus,scheduleSource:schedule?{url:schedule.url,hash:schedule.hash,parserVersion:schedule.parserVersion}:undefined,scheduleBlocksPreview:event.blocks.map(block=>({date:block.date,start:block.start,end:block.end,category:block.category,rink:block.rink})),clubEntriesPreview:event.participants.filter(entry=>entry.skaterIds.length).slice(0,80).map(entry=>({name:entry.name,category:entry.category,skaterIds:entry.skaterIds})),schedulePreview:previews.filter(row=>row.activity==='competition').slice(0,40).map(preview),practicePreview:previews.filter(row=>row.activity==='practice').slice(0,40).map(preview),checkedAt:now,errors};
   }catch(error){event.detailError=message(error);if(event.linksCheckedAt!==now){event.linksAttemptedAt=now;event.linksError=message(error);}event.scheduleRetained=existing.blocks.length>0;await putLiveEvent(event);await putSyncStatus({lastAttempt:now,error:message(error)});throw error;}
 }

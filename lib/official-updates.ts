@@ -3,7 +3,7 @@ import {AccessError,nowISO,scheduleSkaterIds} from './member-access.ts';
 import type {Member} from './member-access.ts';
 import type {LiveEvent} from './club-types.ts';
 
-export type OfficialUpdate={changeId:string;eventId:string;eventName:string;skaterName:string;source:string;checkedAt:string;entryChanged:boolean;scheduleChanged:boolean;startingOrderPublished?:boolean;startingOrderChanged?:boolean;removed:boolean;categories:string[];sessions:Array<{date:string;start:string;end:string;rink:string;category:string}>;result?:{rank:number|string|null;totalScore:number|string|null;withdrawn:boolean;revised:boolean}};
+export type OfficialUpdate={changeId:string;eventId:string;eventName:string;skaterName:string;source:string;checkedAt:string;entryChanged:boolean;scheduleChanged:boolean;startingOrderPublished?:boolean;startingOrderChanged?:boolean;estimatedFromShort?:boolean;removed:boolean;categories:string[];sessions:Array<{date:string;start:string;end:string;rink:string;category:string}>;result?:{rank:number|string|null;totalScore:number|string|null;withdrawn:boolean;revised:boolean}};
 export type OfficialNotice={id:string;skater_id:string;read_at:string|null;created_at:string;payload:OfficialUpdate};
 export function announcedStartingOrders(event:LiveEvent|null){
   return !!event?.documents.some(doc=>doc.kind==='start-order')&&
@@ -11,7 +11,7 @@ export function announcedStartingOrders(event:LiveEvent|null){
 }
 export function officialSkaterOrders(event:LiveEvent|null,skaterId:string){
   return (event?.startingOrders||[]).filter(row=>row.skaterIds.includes(skaterId))
-    .map(({name,category,program,startNumber,warmupGroup,individualTime})=>({name,category,program,startNumber,warmupGroup,individualTime}))
+    .map(({name,category,program,startNumber,warmupGroup,individualTime,estimatedFromShort})=>({name,category,program,startNumber,warmupGroup,individualTime,estimatedFromShort}))
     .sort((first,second)=>JSON.stringify(first).localeCompare(JSON.stringify(second)));
 }
 export function officialUpdate(event:LiveEvent,previous:LiveEvent|null,skaterId:string,changeId:string):OfficialUpdate{
@@ -20,9 +20,10 @@ export function officialUpdate(event:LiveEvent,previous:LiveEvent|null,skaterId:
   const sessions=(source:LiveEvent|null)=>source?scheduleRows([{...source,participants:source.participants.filter(entry=>entry.skaterIds.includes(skaterId))}],[{id:skaterId,name,coach:''}]).filter(row=>!row.uncertain).map(({date,start,end,rink,category})=>({date,start,end,rink,category})):[];
   const current=sessions(event);
   const startingOrderPublished=announcedStartingOrders(event)&&!announcedStartingOrders(previous);
-  const startingOrderChanged=JSON.stringify(officialSkaterOrders(event,skaterId))!==JSON.stringify(officialSkaterOrders(previous,skaterId));
+  const orders=officialSkaterOrders(event,skaterId);
+  const startingOrderChanged=JSON.stringify(orders)!==JSON.stringify(officialSkaterOrders(previous,skaterId));
   const checkedAt=startingOrderPublished&&!startingOrderChanged?event.linksCheckedAt||event.checkedAt:event.detailCheckedAt||event.checkedAt;
-  return {changeId,eventId:event.id,eventName:event.name,skaterName:name,source:event.url,checkedAt,entryChanged:JSON.stringify(after)!==JSON.stringify(before),scheduleChanged:JSON.stringify(current)!==JSON.stringify(sessions(previous)),startingOrderPublished,startingOrderChanged,removed:!after.length&&!event.startingOrders?.some(o=>o.skaterIds.includes(skaterId)),categories:after.map(e=>e.category),sessions:current};
+  return {changeId,eventId:event.id,eventName:event.name,skaterName:name,source:event.url,checkedAt,entryChanged:JSON.stringify(after)!==JSON.stringify(before),scheduleChanged:JSON.stringify(current)!==JSON.stringify(sessions(previous)),startingOrderPublished,startingOrderChanged,estimatedFromShort:orders.some(order=>order.estimatedFromShort),removed:!after.length&&!orders.length,categories:after.map(e=>e.category),sessions:current};
 }
 export async function officialRecipientMap(database:D1Database){
   const {results}=await database.prepare("SELECT * FROM hsc_members WHERE status IN ('active','club-viewer')").all<Member>();

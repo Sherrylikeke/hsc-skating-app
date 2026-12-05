@@ -84,7 +84,7 @@ export default function CompetitionDay({memberId,rows,events,skaters,ownIds,plan
           <div><dt>{text('Coach','教练')}</dt><dd>{row.coach||text('To be confirmed','待确认')}</dd></div></dl>
         {plan&&(plan.meetingTime||plan.note)&&<div className="day-meeting">{plan.meetingTime&&<p><b>{text('Coach meeting','教练集合')}</b> · {plan.meetingTime.slice(0,10)} {plan.meetingTime.slice(11,16)} · {row.timezone}</p>}{plan.note&&<p className="day-plan-note">{plan.note}</p>}</div>}
         <footer><a href={row.sourceUrl+(row.page?'#page='+row.page:'')} target="_blank" rel="noreferrer">{text('Official group schedule ↗','官方组别赛程 ↗')}</a>
-          {order&&<a href={order.sourceUrl+(order.page?'#page='+order.page:'')} target="_blank" rel="noreferrer">{text('Starting order #','官方出场顺序 #')}{order.startNumber}{order.warmupGroup!=null&&' · '+text('Warm-up group ','热身组 ')+order.warmupGroup} ↗</a>}</footer>
+          {order&&<a href={order.sourceUrl+(order.page?'#page='+order.page:'')} target="_blank" rel="noreferrer">{order.estimatedFromShort?text('Est. start #','预计出场 #'):text('Starting order #','官方出场顺序 #')}{order.startNumber}{order.warmupGroup!=null&&' · '+text('Warm-up group ','热身组 ')+order.warmupGroup} ↗</a>}</footer>
       </li>;
     })}</ol>}
     {events.filter(event=>visible.some(row=>row.eventId===event.id)).map(event=><div className="day-source" key={event.id}><strong>{event.name}</strong><SourceFreshness status={event.sourceStatus}/></div>)}

@@ -74,6 +74,7 @@ export function coachTimingEstimate(row:ScheduleRow, event:Pick<ClubEvent,'id'|'
   const last=verifiedWasagaDraw?Math.min(scheduledLast,lastPublished):scheduledLast;
   const entries=draw.filter(o=>o.startNumber>=first && o.startNumber<=last).sort((a,b)=>a.startNumber-b.startNumber);
   if (!entries.length || entries.length>last-first+1 || last-first+1-entries.length>withdrawals) return null;
+  if(completeDraw&&order.withdrawnStartNumbers&&last-first+1-entries.length!==order.withdrawnStartNumbers.filter(number=>number>=first&&number<=last).length)return null;
   const targetIndex=entries.findIndex(entry=>entry.id===order.id&&entry.startNumber===order.startNumber);
   const slot=entries[targetIndex];
   if (slot?.id!==order.id || slot.warmupGroup!==order.warmupGroup) return null;
@@ -86,7 +87,12 @@ export function coachTimingEstimate(row:ScheduleRow, event:Pick<ClubEvent,'id'|'
     groups.push(group);
   }
   const outside=draw.filter(o=>(o.startNumber<first || o.startNumber>last) && o.warmupGroup!==null && groups.includes(o.warmupGroup));
-  if(outside.length&&(!verifiedWasagaDraw||outside.some(o=>o.warmupGroup===order.warmupGroup)))return null;
+  if(outside.length&&!verifiedWasagaDraw)return null;
+  const targetOutside=outside.filter(o=>o.warmupGroup===order.warmupGroup);
+  if(targetOutside.some(o=>!otherBlocks.some(neighbor=>neighbor.date===block.date&&neighbor.rink===block.rink&&
+    sameCategory(neighbor.category)&&scheduledProgram(scheduledBlockCategory(event.id,neighbor))===program&&neighbor.range&&
+    o.startNumber>=neighbor.range[0]&&o.startNumber<=neighbor.range[1]&&
+    ((neighbor.range[1]===first-1&&neighbor.end<=block.start)||(neighbor.range[0]===scheduledLast+1&&neighbor.start>=block.end)))))return null;
   // A previously started warm-up group can continue after a scheduled ice resurfacing.
   const continued=outside.some(o=>o.startNumber<first&&o.warmupGroup===groups[0])?1:0;
   const start=minute(block.start), end=minute(block.end);
@@ -112,5 +118,6 @@ export function coachTimingEstimate(row:ScheduleRow, event:Pick<ClubEvent,'id'|'
   const firstInGroup=entries.findIndex(o=>o.warmupGroup===order.warmupGroup);
   const groupStart=firstInGroup*perSkater+(groups.indexOf(order.warmupGroup)-continued)*warmup;
   const position=targetIndex-firstInGroup;
-  return {warmup:localClock(groupStart),start:localClock(groupStart+warmup+position*perSkater)};
+  const warmupBeforeBlock=continued>0&&order.warmupGroup===groups[0];
+  return {warmup:warmupBeforeBlock?null:localClock(groupStart),start:localClock(groupStart+warmup+position*perSkater)};
 }

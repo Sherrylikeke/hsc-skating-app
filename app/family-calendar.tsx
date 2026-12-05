@@ -136,7 +136,7 @@ export default function FamilyCalendar({events,skaters,ownIds,memberId,onNavigat
     <p>{selectedRow.eventName} · {selectedRow.rink} · {text('Official group time','官方组别时段')} {selectedRow.start}–{selectedRow.end} · {selectedRow.timezone}</p>
     <div className="cal-individual-time"><SessionTiming row={selectedRow} event={events.find(event=>event.id===selectedRow.eventId)}/></div>
     <a href={selectedRow.sourceUrl+(selectedRow.page?'#page='+selectedRow.page:'')} target="_blank" rel="noreferrer">{text('Official group schedule ↗','官方组别赛程 ↗')}</a>
-    {selectedRow.startingOrder&&<a href={selectedRow.startingOrder.sourceUrl} target="_blank" rel="noreferrer">{text('Starting order #','官方出场顺序 #')}{selectedRow.startingOrder.startNumber} ↗</a>}</div>;
+    {selectedRow.startingOrder&&<a href={selectedRow.startingOrder.sourceUrl} target="_blank" rel="noreferrer">{selectedRow.startingOrder.estimatedFromShort?text('Est. start #','预计出场 #'):text('Starting order #','官方出场顺序 #')}{selectedRow.startingOrder.startNumber} ↗</a>}</div>;
   const friendLink=({row}:{row:ScheduleRow})=><button key={row.id} onClick={()=>showRow(row)}>{row.skaterName} · {row.activity==='practice'?text('Practice','练习'):text('Group','组别')} {row.start}–{row.end}</button>;
   return <section className="family-calendar" aria-label={summaryTitle}>
     <div className="cal-card">

@@ -14,11 +14,11 @@ function ComparedSession({row,event}:{row:ScheduleRow;event?:ClubEvent}) {
     <strong>{row.skaterName}</strong><span>{row.category}</span>
     <b>{row.rink || text('Rink pending','冰面待公布')}</b>
     <span>{row.eventName} · {row.date} · {row.start}–{row.end} ({row.timezone})</span>
-    <span>{order ? text('Start #','出场 #')+order.startNumber : text('Start order pending','出场顺序待公布')}
+    <span>{order ? (order.estimatedFromShort?text('Est. start #','预计出场 #'):text('Start #','出场 #'))+order.startNumber : text('Start order pending','出场顺序待公布')}
       {order?.warmupGroup!=null && ' · '+text('Warm-up ','热身组 ')+order.warmupGroup}</span>
     <SessionTiming row={row} event={event}/>
     <a href={row.sourceUrl+(row.page?'#page='+row.page:'')} target="_blank" rel="noreferrer">{text('Group schedule','组别赛程')}</a>
-    {order && <a href={order.sourceUrl+(order.page?'#page='+order.page:'')} target="_blank" rel="noreferrer">{text('Starting order','官方出场顺序')}</a>}
+    {order && <a href={order.sourceUrl+(order.page?'#page='+order.page:'')} target="_blank" rel="noreferrer">{order.estimatedFromShort?text('Short program results','短节目成绩'):text('Starting order','官方出场顺序')}</a>}
   </div>;
 }
 function dayTitle(date:string){
@@ -56,7 +56,7 @@ export default function CoachDailySchedule({rows,events:clubEvents=[],conflicts,
                     <SessionTiming row={row} event={event} compact/>
                     {peers.length>0&&<button type="button" className="coach-overlap-toggle" aria-expanded={showPeers} aria-controls={detailId+'-pairs'} onClick={()=>setComparing(showPeers?null:row.id)}>{text('Possible overlap','可能重叠')} ({peers.length})</button>}
                   </td>
-                  <td className="coach-day-skater"><button type="button" onClick={()=>onSkater(row.skaterId)}>{row.skaterName}</button><span className="coach-day-category" title={(row.activity==='practice'?text('Practice · ','练习 · '):'')+row.category}>{row.activity==='practice'&&text('Practice · ','练习 · ')}{row.category}</span><span className="coach-day-order-wrap">{row.startingOrder&&<a className="coach-day-order" href={row.startingOrder.sourceUrl+(row.startingOrder.page?'#page='+row.startingOrder.page:'')} target="_blank" rel="noreferrer">{text('Start #','出场 #')}{row.startingOrder.startNumber}{row.startingOrder.warmupGroup!==null&&<> · {text('Warm-up ','热身组 ')}{row.startingOrder.warmupGroup}</>}</a>}</span><small className="coach-day-coach" title={row.coach}>{row.coach||text('Coach unassigned','教练待分配')}</small>{events.length>1&&<small className="coach-day-event" title={row.eventName}>{row.eventName}</small>}</td>
+                  <td className="coach-day-skater"><button type="button" onClick={()=>onSkater(row.skaterId)}>{row.skaterName}</button><span className="coach-day-category" title={(row.activity==='practice'?text('Practice · ','练习 · '):'')+row.category}>{row.activity==='practice'&&text('Practice · ','练习 · ')}{row.category}</span><span className="coach-day-order-wrap">{row.startingOrder&&<a className="coach-day-order" href={row.startingOrder.sourceUrl+(row.startingOrder.page?'#page='+row.startingOrder.page:'')} target="_blank" rel="noreferrer">{row.startingOrder.estimatedFromShort?text('Est. start #','预计出场 #'):text('Start #','出场 #')}{row.startingOrder.startNumber}{row.startingOrder.warmupGroup!==null&&<> · {text('Warm-up ','热身组 ')}{row.startingOrder.warmupGroup}</>}</a>}</span><small className="coach-day-coach" title={row.coach}>{row.coach||text('Coach unassigned','教练待分配')}</small>{events.length>1&&<small className="coach-day-event" title={row.eventName}>{row.eventName}</small>}</td>
                   <td className="coach-day-rink">{row.rink||text('TBC','待确认')}</td>
                   <td className="coach-day-action"><button type="button" aria-expanded={opened} aria-controls={detailId} aria-label={text('Details for '+row.skaterName,row.skaterName+'的赛程详情')} onClick={()=>setExpanded(opened?null:row.id)}><ChevronDown size={17}/></button></td>
                 </tr>

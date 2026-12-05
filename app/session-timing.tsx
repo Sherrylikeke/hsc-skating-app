@@ -18,7 +18,7 @@ export default function SessionTiming({row,event,compact=false}:{row:ScheduleRow
   }
   return <>
     {official&&<small>{compact?text('Official','官方个人'):text('Official individual time','官方个人时间')} · <b>{official}</b></small>}
-    {estimate&&<small>{compact?text('Est. warm-up','预计热身'):text('Estimated warm-up','预计上冰热身')} · <b>{estimate.warmup}</b></small>}
-    {estimate&&!official&&<small>{compact?text('Est. skate','预计开滑'):text('Estimated skate start','预计开滑')} · <b>{estimate.start}</b></small>}
+    {estimate?.warmup&&<small>{compact?text('Est. warm-up','预计热身'):text('Estimated warm-up','预计上冰热身')} · <b>{estimate.warmup}</b></small>}
+    {estimate&&!official&&<small>{compact?text('Est. skate','预计开滑'):text('Estimated skate start','预计开滑')} · <b>{estimate.start}</b>{!compact&&row.startingOrder?.estimatedFromShort&&text(' · based on short program results',' · 根据短节目排名')}</small>}
   </>;
 }

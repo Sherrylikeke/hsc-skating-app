@@ -170,7 +170,8 @@ export function scheduleRows(events:Array<Pick<LiveEvent,'id'|'name'|'url'|'time
       for(const block of matching){
         const competition=block.activity==='competition';
         const drawCategory=competition?scheduledBlockCategory(event.id,block):block.range?practiceDrawCategory(event.id,block,matching):'';
-        const order=drawCategory?orderFor(event.startingOrders||[],id,drawCategory,separateDraw?entry.category:undefined):undefined;
+        const matchedOrder=drawCategory?orderFor(event.startingOrders||[],id,drawCategory,separateDraw?entry.category:undefined):undefined;
+        const order=!competition&&matchedOrder?.estimatedFromShort?undefined:matchedOrder;
         if(block.range&&order&&(order.startNumber<block.range[0]||order.startNumber>block.range[1]))continue;
         const startingOrder=competition?order:undefined;
         const entryDetails=categoryDetails(entry.category),blockDetails=categoryDetails(block.category);

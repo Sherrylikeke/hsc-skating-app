@@ -51,10 +51,10 @@ export default function OfficialNotifications(){
       {error&&<p role="status">{text('Could not refresh notifications. Try again.','暂时无法更新通知，请重试。')}</p>}
       {!notices.length&&!error&&<p>{text('No updates for My Skaters yet.','我的选手暂时没有更新。')}</p>}
       <div className="official-update-list">{notices.map(notice=>{
-        const {result,removed,scheduleChanged,entryChanged,startingOrderPublished,startingOrderChanged,categories,sessions,skaterName,eventName,eventId,source}=notice.payload;
+        const {result,removed,scheduleChanged,entryChanged,startingOrderPublished,startingOrderChanged,estimatedFromShort,categories,sessions,skaterName,eventName,eventId,source}=notice.payload;
         const title=result?(result.revised?text('Official result updated','官方成绩已更新'):text('Official result published','官方成绩已发布'))
           :removed?text('Entry removed or changed; check the official source.','官方报名已移除或更改，请核对。')
-          :startingOrderChanged?text('Official starting order updated','官方出场顺序已更新')
+          :startingOrderChanged?estimatedFromShort?text('Estimated free program order updated','预计自由滑出场顺序已更新'):text('Official starting order updated','官方出场顺序已更新')
           :startingOrderPublished?text('Starting orders posted by the organizer','主办方已发布出场顺序')
           :scheduleChanged?text('Official schedule updated','官方赛程已更新')
           :entryChanged?text('Official entry or group updated','官方报名或分组已更新')

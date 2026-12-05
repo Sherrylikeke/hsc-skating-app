@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {selectLinkEvents,refreshEventLinks,entryDocumentFor} from '../lib/event-document-sync.ts';
-import {selectDetailEvents} from '../lib/sync-selection.ts';
+import {retainOngoingEvents,selectDetailEvents} from '../lib/sync-selection.ts';
 import {clubEventResponse} from '../lib/club-response.ts';
 const checks=[];
 const event={id:'SO-325865',name:'STAR 1-4 Niagara',url:'https://skateontario.org/event/star-1-4-niagara-2/',start:'2026-12-04',end:'2026-12-06',timezone:'America/Toronto',venue:'Fixture',city:'Fixture',updateText:'',officialModified:'2026-11-12',checkedAt:'2026-11-16T15:00:00Z',detailCheckedAt:'2026-11-11T14:24:06Z',detailError:'PDF date layout needs review',scheduleStatus:'Needs review',entryStatus:'Interim only',documents:[{kind:'entries',url:'https://skateontario.org/interim.pdf',label:'Interim List',hash:'entry-hash',checkedAt:'2026-11-11T14:00:00Z'}],participants:[{id:'fixture',name:'Fixture Skater',category:'STAR 2',skaterIds:['fixture']}],blocks:[]};
@@ -57,6 +57,11 @@ assert.equal(selectLinkEvents([...ordinarySites,watched],'2026-11-16')[0].id,'wa
 assert.equal(selectLinkEvents([...ordinarySites,watched],'2026-11-16').length,4);
 const queued={...event,id:'new-draw',start:'2026-12-14',end:'2026-12-15',detailCheckedAt:now,documents:[{kind:'start-order',url:directory,label:'Start Orders'}]};
 assert.equal(selectDetailEvents([event,{...event,id:'second',start:'2026-12-12'},queued],'2026-11-16',recent)[0].id,queued.id);
+const ongoing={...event,id:'wasaga',start:'2026-12-03',end:'2026-12-06',documents:[drawPdf]};
+const incoming=retainOngoingEvents([queued], [ongoing,{...ongoing,id:'ended',end:'2026-12-04'}], '2026-12-05');
+assert.deepEqual(incoming.map(e=>e.id),[queued.id,ongoing.id]);
+assert.equal(selectDetailEvents(incoming,'2026-12-05')[0].id,ongoing.id);
+assert.deepEqual(retainOngoingEvents([{...ongoing,end:'2026-12-04'}],[ongoing],'2026-12-05'),[]);
 checks.push('37 active events rotate within 13 successful rounds; failed attempts move on and ended/out-of-window events do not consume slots');
 const ordinary=clubEventResponse({...refreshed,linksError:'internal-source-error'},false),admin=clubEventResponse(refreshed,true);
 assert.ok(ordinary.documents.some(d=>d.url===schedule));assert.equal(ordinary.needsReview,true);
