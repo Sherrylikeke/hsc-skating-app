@@ -5,7 +5,7 @@ import {db,putLiveEvent,readLiveEvents,readLiveEvent,putSyncStatus,readSyncStatu
 import {calendarEvent,parseScheduleDocument,competitionSchedule,scheduleRows} from './official-parser';
 import {importEntries} from './entry-import';
 import {parseStartingOrderPdf,parseStartingOrderHtml} from './starting-order';
-import {importStartingOrderApp,startingOrderApp} from './starting-order-api';
+import {importNationalEntries,importStartingOrderApp,startingOrderApp} from './starting-order-api';
 import {selectStartingOrderDocuments,startingOrdersInDirectory} from './starting-order-selection';
 import {coachTimingEstimate} from './coach-timing';
 import {announcementLinks,registrationDetails,mergeRegistrations} from './event-registration';
@@ -15,7 +15,9 @@ import {drainOutbox} from './member-messages';
 import {eventNeedsReview} from './club-response';
 import {historyImportStatus,importHistory,resultHub,selectHistoryImports} from './history-import';
 import {reconcileOfficialRoster} from './official-roster';
-const allowedHosts=new Set(['skateontario.org','www.skateontario.org','dstools.ca','www.dstools.ca','skatingresults.ca','www.skatingresults.ca']);
+import {canadaWinterGames,mergeNationalEvents,skateCanadaCalendar,skateCanadaEvents,teamOntarioAnnouncement,teamOntarioEntries} from './national-events';
+const allowedHosts=new Set(['skateontario.org','www.skateontario.org','dstools.ca','www.dstools.ca','skatingresults.ca','www.skatingresults.ca',
+  'skatecanada.ca','www.skatecanada.ca','noticeboard.skatecanada.ca','canadagames.ca','www.canadagames.ca','jeuxducanada2027.ca','www.jeuxducanada2027.ca']);
 async function source(url:string,maxBytes=3_000_000):Promise<Uint8Array>{
   let target=new URL(url);if(!allowedHosts.has(target.hostname)||target.protocol!=='https:')throw new Error('来源不在已接入的官方名单中');
   if(target.hostname==='skateontario.org')target.hostname='www.skateontario.org';
@@ -32,9 +34,9 @@ async function source(url:string,maxBytes=3_000_000):Promise<Uint8Array>{
 }
 const hashBytes=async(bytes:Uint8Array)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes as BufferSource))).map(n=>n.toString(16).padStart(2,'0')).join('');
 const message=(error:unknown)=>error instanceof Error?error.message:'官网读取失败';
-const SCHEDULE_VERSION='schedule-bands-8';
+const SCHEDULE_VERSION='schedule-bands-9';
 const readPdfItems=readOfficialPdfItems;
-function entryProgress(event:LiveEvent){const files=event.documents.flatMap(document=>(document.entryFiles||[]).map(file=>({file,rosterHash:document.matchingRosterHash})));const verified=files.filter(({file,rosterHash})=>file.checkedAt&&!file.error&&file.parserVersion===ENTRY_PDF_VERSION&&file.matchingRosterHash===rosterHash).length;return {total:files.length,verified,pending:files.length-verified};}
+function entryProgress(event:LiveEvent){const files=event.documents.flatMap(document=>(document.entryFiles||[]).filter(file=>!file.removedFromDirectory).map(file=>({file,rosterHash:document.matchingRosterHash})));const verified=files.filter(({file,rosterHash})=>file.checkedAt&&!file.error&&file.parserVersion===ENTRY_PDF_VERSION&&file.matchingRosterHash===rosterHash).length;return {total:files.length,verified,pending:files.length-verified};}
 function startingOrderProgress(event:LiveEvent){const documents=event.documents.filter(document=>document.kind==='start-order');const verified=documents.filter(document=>document.checkedAt&&!document.error&&(document.parserVersion===STARTING_DRAW_VERSION||document.parserVersion==='starting-api-1')).length;return {total:documents.length,verified,pending:documents.length-verified};}
 async function syncCalendarBody(){
   const now=new Date().toISOString();await putSyncStatus({lastAttempt:now,error:null});
@@ -46,7 +48,17 @@ async function syncCalendarBody(){
       gathered.push(...raw.events);url=raw.next_rest_url||'';
     }
     const existing=new Map((await readLiveEvents()).map(event=>[event.id,event]));const fromCalendar:LiveEvent[]=[];
-    for(const raw of gathered){const item=calendarEvent(raw,now);if(!item.name||!/^20\d\d-\d\d-\d\d$/.test(item.start)||!allowedHosts.has(new URL(item.url).hostname))continue;const previous=existing.get(item.id);
+    const errors:string[]=[];
+    let national=[...existing.values()].filter(event=>event.source==='Skate Canada');
+    try{
+      const parsed=skateCanadaEvents(new TextDecoder().decode(await source(skateCanadaCalendar,5_000_000)),now);
+      if(!parsed.length)throw Error('全国赛事日历格式发生变化，保留已有数据');
+      national=parsed;
+    }catch(error){errors.push('Skate Canada 日历：'+message(error));}
+    const ontario=gathered.map(raw=>calendarEvent(raw,now)).filter(item=>item.name&&/^20\d\d-\d\d-\d\d$/.test(item.start)&&allowedHosts.has(new URL(item.url).hostname));
+    for(const item of mergeNationalEvents(ontario,[...national,canadaWinterGames(now)])){
+      if(item.end<start||item.start>end)continue;
+      const previous=existing.get(item.id);
       if(previous){fromCalendar.push({...previous,...item,registrations:mergeRegistrations(item.registrations||[],previous.registrations||[]),offeredCategories:[...new Set([...(previous.offeredCategories||[]),...(item.offeredCategories||[])])],documents:previous.documents,participants:previous.participants,blocks:previous.blocks,entryStatus:previous.entryStatus,scheduleStatus:previous.scheduleStatus,detailCheckedAt:previous.detailCheckedAt,detailError:previous.officialModified!==item.officialModified?'官网页面有修订，名单与赛程等待复核':previous.detailError});}else fromCalendar.push(item);
     }
     // The upstream calendar filters by first day, so later days of a live meet can be absent.
@@ -58,7 +70,7 @@ async function syncCalendarBody(){
       linkChecks.push({id:refreshed.id,checkedAt:refreshed.linksCheckedAt,error:refreshed.linksError,documents:refreshed.documents.map(({url,label,kind})=>({url,label,kind}))});
     }
     for(const event of incoming)await putLiveEvent(event);
-    const errors=linkChecks.filter(check=>check.error).map(check=>check.id+': '+check.error);
+    errors.push(...linkChecks.filter(check=>check.error).map(check=>check.id+': '+check.error));
     await putSyncStatus({lastSuccess:errors.length?undefined:now,lastCalendarSuccess:now,events:incoming.length,error:errors.join('；')||null});
     const detailChecks=[];
     for(const target of selectDetailEvents(incoming,start,Date.now())){
@@ -78,7 +90,8 @@ async function syncCalendarBody(){
         }catch(error){errors.push(target.id+' 成绩：'+message(error));}
       }
     }catch(error){errors.push('成绩：'+message(error));}
-    await putSyncStatus({lastSuccess:errors.length?undefined:new Date().toISOString(),error:errors.join('；')||null});
+    const finished=new Date().toISOString();
+    await putSyncStatus({lastFinishedAt:finished,lastSuccess:errors.length?undefined:finished,error:errors.join('；')||null});
     // The server owns the complete bounded round; callers must not repeat it.
     return {events:incoming.length,checkedAt:now,source:'https://skateontario.org/events/',linkChecks,detailChecks,
       resultCheck:resultChecks[0],resultChecks,checkedEvents:detailChecks.length,errors,nextEvents:[]};
@@ -123,6 +136,29 @@ async function syncEventBody(id:string){
     const entries=entryDocumentFor(event);
     const interim=entries&&isInterimEntry(entries);
     const schedule=competitionSchedule(documents);
+    if(event.source==='Canada Games'&&!entries){
+      try{
+        const year=event.start.slice(0,4);
+        const searchUrl='https://skateontario.org/wp-json/wp/v2/search?per_page=20&search='+encodeURIComponent(year+' Canada Winter Games');
+        const posts=JSON.parse(new TextDecoder().decode(await source(searchUrl)));
+        const announcement=teamOntarioAnnouncement(posts,year);
+        if(announcement){
+          const bytes=await source('https://skateontario.org/wp-json/wp/v2/posts/'+announcement.id+'?_fields=content');
+          const payload=JSON.parse(new TextDecoder().decode(bytes));
+          const entries=teamOntarioEntries(String(payload.content?.rendered??''),announcement.url);
+          if(!entries.length)throw Error('Team Ontario 公告未发现可确认的参赛名单');
+          const entryDoc={kind:'entries' as const,label:'Team Ontario figure skating roster',url:announcement.url,
+            hash:await hashBytes(bytes),checkedAt:now,entryCount:entries.length};
+          const updated=await reconcileOfficialRoster(db(),roster,entries,entryDoc,now);
+          event.participants=updated.participants;
+          documents.push(entryDoc);
+          rosterProfilesAdded+=updated.added;
+          if(updated.refreshRoster)roster=await profiles();
+          if(JSON.stringify(event.participants)!==JSON.stringify(existing.participants))changed++;
+          event.entryStatus='已读取 Team Ontario 官方花滑名单';
+        }else event.entryStatus=existing.participants.length?'保留已读取的 Team Ontario 名单':'等待 Team Ontario 公布花滑名单';
+      }catch(error){errors.push('Team Ontario 名单：'+message(error));}
+    }
     if(entries){
       try{
         const imported=await importEntries(entries,existing.participants,roster,matchingRosterHash,now,source,interim?bytes=>readPdfItems(bytes,40):readPdfItems,{registered:existing.participants.some(entry=>entry.skaterIds.length>0)});
@@ -137,10 +173,12 @@ async function syncEventBody(id:string){
         Object.assign(entries,imported.document);errors.push(...imported.errors);
         event.entryStatus=interim&&!imported.errors.length?'已读取官方临时名单，等待正式分组':imported.status;
       }catch(error){entries.error=message(error);entries.attemptedAt=now;errors.push(entries.error);event.entryStatus=existing.participants.length?'名单更新待核对，显示上次有效版本':'名单待核对';}
+    }else if(event.source==='Canada Games'){
+      event.entryStatus=event.entryStatus||'等待 Team Ontario 公布花滑名单';
     }else if(event.savedInterimEntry&&existing.participants.some(row=>row.sourceUrl===event.savedInterimEntry?.url)){
       event.entryStatus='官网当前未列出名单链接，沿用已读取的临时名单，等待正式分组';
     }else event.entryStatus=existing.participants.length?'官网当前未列出名单链接，保留已读取版本':'官网尚未公布名单链接';
-    if(schedule){
+    if(schedule&&event.timezone){
       try{
         const bytes=await source(schedule.url,8_000_000),hash=await hashBytes(bytes),previous=existing.documents.find(document=>document.url===schedule.url);
         if(previous?.hash!==hash||!existing.blocks.length||previous.parserVersion!==SCHEDULE_VERSION||previous.error){
@@ -159,6 +197,21 @@ async function syncEventBody(id:string){
       for(const doc of selected){doc.attemptedAt=now;doc.attemptedParserVersion=STARTING_DRAW_READER_VERSION;try{const bytes=await source(doc.url,8_000_000);const hash=await hashBytes(bytes);const previous=existing.documents.find(d=>d.url===doc.url);
         const html=/\.pdf(?:$|\?)/i.test(doc.url)?'':new TextDecoder().decode(bytes);
         if(startingOrderApp(html,doc.url)){
+          if(event.source!=='Skate Ontario'&&!entries){
+            const national=await importNationalEntries(html,doc.url,roster,source);
+            if(national?.participants.length){
+              const confirmed=new Set(national.participants.map(entry=>entry.category));
+              const saved=event.participants.filter(entry=>entry.sourceUrl!==doc.url||national.errors.length&&!confirmed.has(entry.category));
+              const external=[...saved,...national.participants];
+              const reconciled=await reconcileOfficialRoster(db(),roster,external,{...doc,hash,checkedAt:now,error:undefined},now);
+              event.participants=reconciled.participants;
+              rosterProfilesAdded+=reconciled.added;
+              if(reconciled.refreshRoster)roster=await profiles();
+              if(JSON.stringify(event.participants)!==JSON.stringify(existing.participants))changed++;
+              event.entryStatus=national.errors.length?'全国赛事名单部分导入':'已读取全国赛事官方名单';
+            }
+            if(national?.errors.length)errors.push(...national.errors);
+          }
           const previousOrders=orders.filter(o=>(o.sourceDocumentUrl||o.sourceUrl)===doc.url);
           // Both Wasaga announcements explicitly specify reverse short-program results.
           const imported=await importStartingOrderApp(html,doc.url,roster,event.participants,previousOrders,source,event.id==='SO-325458');
@@ -195,11 +248,14 @@ export const syncEvent=(id:string)=>withSyncLock(async()=>{
   const today=todayToronto();
   if(event&&event.end&&event.end<today&&resultHub(event,'')){
     const resultCheck=await importHistory(db(),event,await profiles(),new Date().toISOString(),source,readPdfItems);
+    await putSyncStatus({lastFinishedAt:new Date().toISOString()});
     return {id,name:event.name,checkedAt:resultCheck.checkedAt,resultCheck,errors:resultCheck.errors};
   }
   const result=await syncEventBody(id);
+  await putSyncStatus({lastFinishedAt:new Date().toISOString()});
   const updated=event?.start&&event.start<=today?await readLiveEvent(id):null;
   if(!updated||!resultHub(updated,''))return result;
   const resultCheck=await importHistory(db(),updated,await profiles(),new Date().toISOString(),source,readPdfItems);
+  await putSyncStatus({lastFinishedAt:new Date().toISOString()});
   return {...result,resultCheck,errors:[...result.errors,...resultCheck.errors]};
 });

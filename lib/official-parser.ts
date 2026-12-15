@@ -7,22 +7,33 @@ export const normalizeName=(name:string)=>plain(name).normalize('NFKC').toLocale
 const attribute=(text:string,name:string)=>{const m=text.match(new RegExp(`\\b${name}\\s*=\\s*(["'])([\\s\\S]*?)\\1`,'i'));return m?plain(m[2]):'';};
 export function categoryKey(value:string){
   const text=plain(value).toUpperCase().replace(/PRE[ -]?NOVICE/g,'PRENOVICE').replace(/PRE[ -]?JUVENILE/g,'PREJUVENILE');
-  const level=text.match(/\b(PREJUVENILE|JUVENILE|PRENOVICE|NOVICE|JUNIOR|SENIOR|GOLD|ADULT|STAR\s*\d+)\b/)?.[1]||'';
-  let discipline='';if(/\bTEAM\s+ELEMENTS\b/.test(text))discipline='TEAM-ELEMENTS';else if(/\bELEMENTS\b/.test(text))discipline='ELEMENTS';else if(/\bPAIR(S)?\b/.test(text))discipline='PAIR';else if(/S[YW]N?CHRO|SYNCHRO/.test(text))discipline='SYNCHRO';else if(/\bSOLO\b/.test(text))discipline='SOLO';else if(/DANCE/.test(text))discipline='DANCE';else if(/\bWOMEN\b|\bGIRLS\b/.test(text))discipline='WOMEN';else if(/\bMEN\b|\bBOYS\b/.test(text))discipline='MEN';else if(/^STAR\s*[1-3]$/.test(level))discipline='FREESKATE';
+  const specialFree=text.match(/^(?:SPECIAL OLYMPICS\s+)?(?:(MEN|WOMEN)\s+LEVEL\s+(\d+)\b|LEVEL\s+(\d+)\s+(MEN|WOMEN)\b)/);
+  if(specialFree)return `SPECIAL OLYMPICS ${specialFree[2]||specialFree[3]}:${specialFree[1]||specialFree[4]}`;
+  const specialDance=text.match(/^(?:SPECIAL OLYMPICS\s+)?(LEVEL\s+\d+|INTRODUCTORY)\s+SOLO\s*DANCE\b/);
+  if(specialDance)return `SPECIAL OLYMPICS ${specialDance[1].replace(/^LEVEL\s+/,'')}:SOLO`;
+  const level=adultDivision(text)?'ADULT':text.match(/\b(PREJUVENILE|JUVENILE|PRENOVICE|NOVICE|JUNIOR|SENIOR|GOLD|ADULT|STAR\s*\d+)\b/)?.[1]||'';
+  let discipline='';if(/\bTEAM\s+ELEMENTS\b/.test(text))discipline='TEAM-ELEMENTS';else if(/\bELEMENTS\b/.test(text))discipline='ELEMENTS';else if(/\bPAIR(S)?\b/.test(text))discipline='PAIR';else if(/S[YW]N?CHRO|SYNCHRO/.test(text))discipline='SYNCHRO';else if(/\bSOLO(?:\s|DANCE)/.test(text))discipline='SOLO';else if(/DANCE/.test(text))discipline='DANCE';else if(/\bWOMEN\b|\bGIRLS\b/.test(text))discipline='WOMEN';else if(/\bMEN\b|\bBOYS\b/.test(text))discipline='MEN';else if(/\bARTISTIC\b/.test(text))discipline='ARTISTIC';else if(/^STAR\s*[1-3]$/.test(level))discipline='FREESKATE';
   return level&&discipline?`${level}:${discipline}`:'';
 }
 export const groupOf=(value:string)=>{const m=value.match(/\b(?:GROUPS?|GRPS?\.?)\s*(\d+)\b/i);return m?Number(m[1]):null;};
 const numberedBand=/(?:\((\d+)\s*[-–]\s*(\d+)\)|(?<=\b(?:Practice|Short|Free|Championships?)\s)(\d+)\s*[-–]\s*(\d+)\s*$)/i;
-export function categoryKeys(value:string){const shared=value.match(/\bSTAR\s*([1-4])\s*\/\s*([1-4])\b/i);return shared?[...new Set([shared[1],shared[2]].map(level=>categoryKey(value.replace(shared[0],'STAR '+level))))]:[categoryKey(value)];}
+export function categoryKeys(value:string){
+  const levels=value.match(/^Special Olympics\s+(?:Men|Women)\s+Level\s+(\d+(?:\s*[, &]+\s*\d+)+)(?=\s+Free\s*Skate)/i)?.[1];
+  if(levels)return levels.match(/\d+/g)!.map(level=>categoryKey(value.replace(levels,level)));
+  const shared=value.match(/\bSTAR\s*([1-4])\s*\/\s*([1-4])\b/i);
+  return shared?[...new Set([shared[1],shared[2]].map(level=>categoryKey(value.replace(shared[0],'STAR '+level))))]:[categoryKey(value)];
+}
 export function discoverDocuments(html:string,base:string):OfficialDocument[]{
   const found=new Map<string,OfficialDocument>();
   for(const match of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)){
     const href=attribute(match[1],'href');if(!href)continue;
     let url:URL;try{url=new URL(href,base);}catch{continue;}
-    if(!/^https?:$/.test(url.protocol))continue;
+    if(url.protocol!=='https:')continue;
     const label=plain(match[2]);const signal=label+' '+url.pathname;
-    const kind=/schedule/i.test(signal)?'schedule':/start(?:ing)?[ -]*order|SO\.pdf$/i.test(signal)?'start-order':/(?:entry|interim)[\s_-]*list|cssEntryList|entries/i.test(signal)?'entries':/result/i.test(signal)?'results':null;
-    if(!kind || (!/\.pdf$/i.test(url.pathname) && !/dstools\.ca$|skatingresults\.ca$|skateontario\.org$/.test(url.hostname)))continue;
+    const scoring=/^(?:www\.)?skatingresults\.ca$/.test(url.hostname)&&/^\/skatecanada\/[a-z0-9-]+\/results\/?$/i.test(url.pathname);
+    const kind=/schedule/i.test(signal)?'schedule':scoring||/start(?:ing)?[ -]*order|SO\.pdf$/i.test(signal)?'start-order':/(?:entry|interim)[\s_-]*list|cssEntryList|entries/i.test(signal)?'entries':/result/i.test(signal)?'results':null;
+    const documentHost=/^(?:www\.)?(?:dstools\.ca|skatingresults\.ca|skateontario\.org|skatecanada\.ca|canadagames\.ca|jeuxducanada2027\.ca)$/.test(url.hostname)||url.hostname==='noticeboard.skatecanada.ca';
+    if(!kind || (!/\.pdf$/i.test(url.pathname) && !documentHost))continue;
     // Keep entry lists and actual schedule files, not navigation/category pages.
     if(kind==='schedule' && !/\.pdf$/i.test(url.pathname))continue;
     if(kind==='results' && !/\.pdf$|index\.|\.htm$|\/$/i.test(url.pathname))continue;
@@ -97,7 +108,7 @@ export function parseScheduleDocument(pages:PdfItem[][],sourceUrl:string):{block
           shared=undefined;if(categoryKey(text))warnings.add('第 '+(page+1)+' 页有未明确列出完整起止时间的类别，暂不导入');continue;
         }
         shared=undefined;
-        const category=match[3].trim(),key=categoryKey(category);
+        const category=match[3].trim(),key=categoryKeys(category)[0];
         if(/^(?:ICE\s+(?:RESURFACING|RESURFACE)|FLOOD|(?:LUNCH|DINNER|JUDGES'?\s+)?\s*BREAK|LUNCH|DINNER)\b/i.test(category)){
           const start=time24(match[1]),end=time24(match[2]);
           if(start&&end&&start<end)pauses.push({date,rink,start,end});
@@ -119,7 +130,17 @@ export function parseScheduleDocument(pages:PdfItem[][],sourceUrl:string):{block
   return {blocks:[...new Map(blocks.map(block=>[block.id,block])).values()].sort((first,second)=>(first.date+' '+first.start).localeCompare(second.date+' '+second.start)),warnings:[...warnings]};
 }
 export function parseScheduleItems(pages:PdfItem[][],sourceUrl:string):ScheduleBlock[]{return parseScheduleDocument(pages,sourceUrl).blocks;}
-function categoryDetails(value:string){return {ages:[...value.matchAll(/\b([UO])\s*(\d{1,2})\b/gi)].map(match=>match[0].replace(/\s/g,'').toUpperCase()),band:value.match(/\bCLASS\s+([IVX]+)\b/i)?.[1].toUpperCase(),adultLevel:value.match(/^ADULT\s+(STAR\s*(?:10|[1-9]|ELITE)(?:\s*\/\s*(?:[1-9]|GOLD))?|INTRO(?:DUCTORY| OPEN)|BRONZE|SILVER|GOLD|ELITE|MASTERS(?: ELITE)?)\b/i)?.[1].replace(/\s+/g,'').toUpperCase(),program:/\bSHORT\b/i.test(value)?'short':/\bART(?:ISTIC)?\b/i.test(value)?'artistic':/\bFREE(?:SKATE)?\b/i.test(value)?'free':undefined,nonqualifying:/\bNON[\s\u2010-\u2015-]*QUALIF|\bN\.?\s*Q\b/i.test(value)};}
+function adultDivision(value:string){
+  const level=value.match(/^ADULT\s+(STAR\s*(?:10|[1-9]|ELITE)(?:\s*\/\s*(?:[1-9]|GOLD))?|INTRO(?:DUCTORY| OPEN)|BRONZE|SILVER|GOLD|ELITE|MASTERS(?: ELITE)?)\b/i)?.[1]
+    ??value.match(/^(INTRO(?:DUCTORY| OPEN)|BRONZE|SILVER|ELITE|MASTERS(?: ELITE)?|GOLD(?=.*\bCLASS\s+[IVX]+\b))\s+(?=(?:MEN|WOMEN)\b)/i)?.[1];
+  return level?.replace(/\s+/g,'').replace(/^INTRO(?:DUCTORY|OPEN)$/i,'INTROOPEN').toUpperCase();
+}
+function categoryDetails(value:string){
+  const adultLevel=adultDivision(value);
+  const bands=value.match(/\bCLASS\s+([IVX]+)\b/i)?.[1].toUpperCase().split(' ')
+    ??(adultLevel?value.match(/\b(?:YA|[IVX]+)(?:\s*(?:,|&)\s*(?:YA|[IVX]+))*\)?$/i)?.[0].toUpperCase().match(/YA|[IVX]+/g):undefined);
+  return {ages:[...value.matchAll(/\b([UO])\s*(\d{1,2})\b/gi)].map(match=>match[0].replace(/\s/g,'').toUpperCase()),bands,adultLevel,program:/\bSHORT\b/i.test(value)?'short':/\bART(?:ISTIC)?\b/i.test(value)?'artistic':/\bFREE(?:SKATE)?\b/i.test(value)?'free':undefined,nonqualifying:/\bNON[\s\u2010-\u2015-]*QUALIF|\bN\.?\s*Q\b/i.test(value)};
+}
 function categoryVariants(value:string){
   if(categoryDetails(value).adultLevel)return [value];
   const parts=value.split(/\s*\/\s*/);
@@ -143,7 +164,7 @@ function categoryVariants(value:string){
 export function categoryCompatible(first:string,second:string){
   return categoryVariants(first).some(entryCategory=>categoryVariants(second).some(blockCategory=>{
     const entry=categoryDetails(entryCategory),block=categoryDetails(blockCategory);
-    return categoryKeys(entryCategory).some(key=>categoryKeys(blockCategory).includes(key))&&entry.adultLevel===block.adultLevel&&entry.nonqualifying===block.nonqualifying&&(entry.program==='artistic')===(block.program==='artistic')&&(!entry.ages.length||!block.ages.length||entry.ages.some(age=>block.ages.includes(age)))&&(!entry.band||!block.band||entry.band===block.band)&&(!entry.program||!block.program||entry.program===block.program);
+    return categoryKeys(entryCategory).some(key=>!!key&&categoryKeys(blockCategory).includes(key))&&entry.adultLevel===block.adultLevel&&entry.nonqualifying===block.nonqualifying&&(entry.program==='artistic')===(block.program==='artistic')&&(!entry.ages.length||!block.ages.length||entry.ages.some(age=>block.ages.includes(age)))&&(!entry.bands?.length||!block.bands?.length||entry.bands.some(band=>block.bands!.includes(band)))&&(!entry.program||!block.program||entry.program===block.program);
   }));
 }
 
@@ -176,7 +197,7 @@ export function scheduleRows(events:Array<Pick<LiveEvent,'id'|'name'|'url'|'time
         const startingOrder=competition?order:undefined;
         const entryDetails=categoryDetails(entry.category),blockDetails=categoryDetails(block.category);
         const uncertain=(block.group!==null&&group===null&&(!order||groupOf(order.category)!==block.group))||
-          (block.range!==null&&!order)||!!(blockDetails.ages.length&&!entryDetails.ages.length)||!!(blockDetails.band&&!entryDetails.band)||
+          (block.range!==null&&!order)||!!(blockDetails.ages.length&&!entryDetails.ages.length)||!!(blockDetails.bands?.length&&!entryDetails.bands?.length)||
           !!(!order&&entryDetails.adultLevel&&matching.filter(candidate=>candidate.activity===block.activity).length>1);
         const rowId=`${event.id}|${id}|${block.id}`;
         const normalized=block.category.toUpperCase().replace(/\s+/g,' ').trim();

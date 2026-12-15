@@ -9,6 +9,13 @@ const participant=(id,category)=>({id:id+category,name:id,category,skaterIds:[id
 const block=(id,category)=>({id,category,categoryKey:categoryKey(category),group:category.match(/Group (\d+)/i)?Number(category.match(/Group (\d+)/i)[1]):null,range:null,activity:'competition',date:'2026-11-21',start:'13:15',end:'14:40',rink:'GREEN RINK',page:1,sourceUrl:'https://skateontario.org/schedule.pdf'});
 const event={id:'fixture',name:'Fixture',url:'https://skateontario.org',timezone:'America/Toronto'};
 const base='STAR 5 Women U10';
+assert.ok(categoryCompatible('Bronze Women (Artistic Class I)','Adult Bronze Women Artistic'));
+assert.ok(categoryCompatible('Intro Open Women (Class I)','Adult Intro Open Women Free Skate'));
+assert.ok(categoryCompatible('Level 1 SoloDance','Special Olympics Level 1 Solo Dance'));
+assert.ok(categoryCompatible('Level 3 Women','Special Olympics Women Level 3 Freeskate'));
+assert.ok(categoryCompatible('Level 5 Men','Special Olympics Men Level 1, 3 & 5 Freeskate'));
+assert.ok(!categoryCompatible('Level 3 Women','Special Olympics Women Level 4 Freeskate'));
+assert.ok(!categoryCompatible('Gold Women (Artistic Class III)','Adult Gold Women Artistic YA & I'));
 for(const qualifier of ['Non-Qualifying','Non Qualifying','Non\u2011Qualifying','Non\u2013Qualifying','NQ','N.Q.']){
   const categories=[base+' Group 1',base+' Group 2',base+' - '+qualifier];
   const rows=scheduleRows([{...event,participants:[participant('regular',base+' Group 2'),participant('nq',base+' '+qualifier)],blocks:categories.map((category,index)=>block(String(index),category))}],skaters);

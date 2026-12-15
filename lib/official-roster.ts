@@ -19,7 +19,7 @@ export async function reconcileOfficialRoster(database:D1Database,roster:ClubSka
   const candidates=new Map<string,Participant>();
   for(const entry of verified){
     const key=normalizeName(entry.name);
-    if(representsHamilton(entry.club)&&!names.has(key)&&!otherClubs.has(key)
+    if(representsHamilton(entry.club)&&!names.has(key)&&!otherClubs.has(key)&&!/(?:\bSYNCHRO\b|SYNCHRONIZED SKATING)/i.test(entry.category)
       &&entry.name.length<=120&&/^[\p{L}\p{M}.'’ -]+$/u.test(entry.name)&&key.includes(' ')){
       candidates.set(key,entry);
     }
@@ -59,6 +59,7 @@ export async function reconcileOfficialRoster(database:D1Database,roster:ClubSka
 
   const matched=participants.map(entry=>{
     if(!verifiedSources.has(entry.sourceUrl))return entry;
+    if(/(?:\bSYNCHRO\b|SYNCHRONIZED SKATING)/i.test(entry.category))return entry;
     const skaterIds=[...new Set(entry.name.split(/\s*\/\s*/).flatMap(part=>{
       const ids=names.get(normalizeName(part))||[];
       return ids.length===1?ids:[];

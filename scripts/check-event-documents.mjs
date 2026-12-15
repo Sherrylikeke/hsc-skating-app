@@ -2,7 +2,34 @@ import assert from 'node:assert/strict';
 import {selectLinkEvents,refreshEventLinks,entryDocumentFor} from '../lib/event-document-sync.ts';
 import {retainOngoingEvents,selectDetailEvents} from '../lib/sync-selection.ts';
 import {clubEventResponse} from '../lib/club-response.ts';
+import {canadaWinterGames,mergeNationalEvents,skateCanadaEvents,teamOntarioAnnouncement,teamOntarioEntries} from '../lib/national-events.ts';
 const checks=[];
+const officialNational=skateCanadaEvents(`
+  <img alt="2027 Canadian National Skating Championships" src="/photo.jpg">
+  <div>2027 Canadian National Skating Championships</div><div>January 12-17, 2027</div>
+  <a href="https://skatecanada.ca/event/2027-canadian-national-skating-championships/">Event details</a>
+  <img alt="2027 Skate Canada Trophy" src="/trophy.jpg"><div>2027 Skate Canada Trophy</div>
+  <div>February 3 – 7, 2027</div><a href="https://skatecanada.ca/event/2027-skate-canada-trophy/">Event details</a>
+`,'2026-12-15T14:00:00Z');
+assert.deepEqual(officialNational.map(event=>[event.start,event.end]),[['2027-01-12','2027-01-17'],['2027-02-03','2027-02-07']]);
+assert.equal(officialNational[1].timezone,'America/Halifax');
+const priorOntario=[{...officialNational[0],id:'SO-326985',url:'https://skateontario.org/event/2027-canadian-national-skating-championships/'}];
+const combined=mergeNationalEvents(priorOntario,[...officialNational,canadaWinterGames('2026-12-15T14:00:00Z')]);
+assert.equal(combined.length,3);
+assert.deepEqual(combined.map(event=>event.source),['Skate Canada','Skate Canada','Canada Games']);
+assert.equal(combined[0].id,'SO-326985');
+const nationalDraw=await refreshEventLinks(combined[0],'2027-01-02',async()=>
+  '<a href="https://skatingresults.ca/skatecanada/2027-canadian-national-skating-championships/results"></a>');
+assert.equal(nationalDraw.documents[0].kind,'start-order');
+const announcementUrl='https://skateontario.org/team-ontario-2027-canada-winter-games/';
+assert.equal(teamOntarioAnnouncement([
+  {id:4,type:'post',subtype:'post',url:announcementUrl,title:'2027 Canada Winter Games Coaching team – Call of Interest'},
+  {id:5,type:'post',subtype:'post',url:announcementUrl,title:'Team Ontario &#8211; 2027 Canada Winter Games'}
+],'2027')?.id,5);
+const team=teamOntarioEntries(`<p><strong><u>Pre-Novice Pair</u></strong></p>
+  <ul><li>Fixture One &amp; Fixture Two – Hamilton SC</li><li>Alternates: Fixture Three &amp; Fixture Four – Hamilton SC</li></ul>
+  <p><strong>Team Coaches &amp; Manager</strong></p><ul><li>Coach – Hamilton SC</li></ul>`,announcementUrl);
+assert.deepEqual(team.map(row=>[row.name,row.club]),[['Fixture One / Fixture Two','Hamilton SC']]);
 const event={id:'SO-325865',name:'STAR 1-4 Niagara',url:'https://skateontario.org/event/star-1-4-niagara-2/',start:'2026-12-04',end:'2026-12-06',timezone:'America/Toronto',venue:'Fixture',city:'Fixture',updateText:'',officialModified:'2026-11-12',checkedAt:'2026-11-16T15:00:00Z',detailCheckedAt:'2026-11-11T14:24:06Z',detailError:'PDF date layout needs review',scheduleStatus:'Needs review',entryStatus:'Interim only',documents:[{kind:'entries',url:'https://skateontario.org/interim.pdf',label:'Interim List',hash:'entry-hash',checkedAt:'2026-11-11T14:00:00Z'}],participants:[{id:'fixture',name:'Fixture Skater',category:'STAR 2',skaterIds:['fixture']}],blocks:[]};
 // Link text and URL from the official Niagara page checked on 2026-11-16.
 const schedule='https://skateontario.org/wp-content/uploads/2026/08/Schedule.pdf';

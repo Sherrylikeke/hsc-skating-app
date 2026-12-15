@@ -9,21 +9,24 @@ import './official-notifications.css';
 export default function OfficialNotifications(){
   const locale=useLanguage(),[notices,setNotices]=useState<OfficialNotice[]>([]),[open,setOpen]=useState(false),[error,setError]=useState(false),[busy,setBusy]=useState('');
   const known=useRef(new Set<string>()),requestId=useRef(0),mounted=useRef(true),panel=useRef<HTMLDivElement>(null);
+  const lastSync=useRef<string|undefined>(undefined);
   async function load(){
     const id=++requestId.current;
     try{
       const response=await apiFetch('/api/official-notifications',{cache:'no-store'});
       if(!mounted.current||id!==requestId.current)return;
-      if(response.status===401||response.status===403){known.current.clear();setNotices([]);setError(false);return;}
+      if(response.status===401||response.status===403){known.current.clear();lastSync.current=undefined;setNotices([]);setError(false);return;}
       if(!response.ok)throw Error('unavailable');
-      const data=await response.json() as {notifications:OfficialNotice[]};
+      const data=await response.json() as {notifications:OfficialNotice[];lastFinishedAt?:string};
       if(!mounted.current||id!==requestId.current)return;
       const unread=data.notifications.filter(notice=>!notice.read_at);
       setNotices(unread);
       setError(false);
       const hasNewUpdate=unread.some(notice=>!known.current.has(notice.id));
+      const syncFinished=!!data.lastFinishedAt&&data.lastFinishedAt!==lastSync.current;
+      lastSync.current=data.lastFinishedAt;
       known.current=new Set(unread.map(notice=>notice.id));
-      if(hasNewUpdate)window.dispatchEvent(new Event('hsc-official-updated'));
+      if(hasNewUpdate||syncFinished)window.dispatchEvent(new Event('hsc-official-updated'));
     }catch{if(mounted.current&&id===requestId.current)setError(true);}
   }
   useEffect(()=>{mounted.current=true;void load();const refresh=()=>{if(document.visibilityState==='visible')void load();},timer=window.setInterval(refresh,60000);window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',refresh);return()=>{mounted.current=false;clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);};},[]);

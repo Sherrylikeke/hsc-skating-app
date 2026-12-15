@@ -27,9 +27,9 @@ export async function importEntries(document:OfficialDocument,previous:Participa
   const discovered=discoverDocuments(html,directory.href).filter(file=>file.kind==='entries'&&/\.pdf$/i.test(new URL(file.url).pathname)&&new URL(file.url).origin===directory.origin);
   if(!discovered.length||discovered.length>160)throw new Error('报名目录中没有已支持的同源 PDF 或文件数量超出范围，保留上次有效名单');
   const old=new Map((state.entryFiles||[]).map(file=>[file.url,file]));
-  const files=discovered.map(file=>({...old.get(file.url),...file}));
+  const files=discovered.map(file=>({...old.get(file.url),...file,removedFromDirectory:undefined}));
   const current=new Set(files.map(file=>file.url));
-  const removed=(state.entryFiles||[]).filter(file=>!current.has(file.url)&&(file.checkedAt||file.hash||previous.some(row=>row.sourceUrl===file.url))).map(file=>({...file,error:'官网目录不再列出此文件，保留旧资料待核对'}));
+  const removed=(state.entryFiles||[]).filter(file=>!current.has(file.url)&&(file.checkedAt||file.hash||previous.some(row=>row.sourceUrl===file.url))).map(file=>({...file,removedFromDirectory:true as const,error:'官网目录不再列出此文件，保留旧资料待核对'}));
   const selected=[...files].sort((first,second)=>(first.attemptedAt||first.checkedAt||'').localeCompare(second.attemptedAt||second.checkedAt||'')).slice(0,options.registered?12:batchSize);
   let participants=[...previous];
   for(const file of selected){
@@ -51,5 +51,7 @@ export async function importEntries(document:OfficialDocument,previous:Participa
   const errors=files.filter(file=>file.error).map(file=>new URL(file.url).pathname.split('/').pop()+': '+file.error);
   if(pending)errors.push(`报名 PDF 已核对 ${checked}/${files.length} 份，剩余 ${pending} 份等待后续批次或人工核对`);
   if(removed.length)errors.push(`目录移除了 ${removed.length} 份旧文件，旧资料保留待核对`);
-  return {document:{...state,hash,parserVersion:'entry-index-1',matchingRosterHash:rosterHash,entryFiles:[...files,...removed],entryCount:participants.length,checkedAt:errors.length?state.checkedAt:now,error:errors.join('；')||undefined},participants,errors,status:errors.length?`报名目录部分导入：${checked}/${files.length} 份 PDF 已核对`:'已读取报名目录全部 PDF'};
+  const status=pending?`报名目录部分导入：${checked}/${files.length} 份 PDF 已核对`
+    :removed.length?'已读取当前报名目录全部 PDF，旧文件保留待核对':'已读取报名目录全部 PDF';
+  return {document:{...state,hash,parserVersion:'entry-index-1',matchingRosterHash:rosterHash,entryFiles:[...files,...removed],entryCount:participants.length,checkedAt:pending?state.checkedAt:now,error:errors.join('；')||undefined},participants,errors,status};
 }

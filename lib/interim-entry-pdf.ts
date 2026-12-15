@@ -13,9 +13,14 @@ export function parseInterimEntryPdf(pages:PdfItem[][],sourceUrl:string,roster:A
   if(!pages[0]?.some(item=>/^Interim Entry Lists?(?: by Category)?$/i.test(item.str.trim())))throw Error('临时名单缺少官方标题');
   const provincial=pages[0].some(item=>/^Provincial Series\s*#\d+\s*[-–]/i.test(item.str.trim()));
   const sectional=pages[0].some(item=>sectionalTitle.test(item.str.trim()));
-  const byCategoryTitle=!provincial&&!sectional&&pages[0].some(item=>/^Interim Entry Lists? by Category$/i.test(item.str.trim()));
+  const byCategoryTitle=!sectional&&pages[0].some(item=>/^Interim Entry Lists? by Category$/i.test(item.str.trim()));
   let categoryColumn=byCategoryTitle;
-  const validCategory=(text:string)=>/^(?:STAR\s*(?:10|[1-9])(?:\s*\/\s*[1-9])?(?:\s+(?:(?:Girls|Boys)\s+[UO]\d+|[UO]\d+\s+(?:Girls|Boys)|(?:Team\s+)?Elements|(?:Solo|Couples) Dance))?|(?:Creative Improv|(?:Group|Individual) Showcase)\s*\d+)$/i.test(text);
+  const validCategory=(text:string)=>{
+    if(provincial)return provincialCategory.test(text.replace(/^(?:Adult|Special Olympics)\s+/i,'').replace(/Freeskate$/i,'Free Skate').replace(/\b(MEN|WOMEN)\s+([UO]\d{1,2})\b/i,'$2 $1'))||
+      /^STAR\s*[1-4]\s+(?:Girls|Boys)\s+[UO]\d{1,2}$/i.test(text)||
+      /^(?:ADULT )?(?:(?:STAR \d+(?:\s*\/\s*(?:\d+|GOLD))?|GOLD) (?:SOLO )?(?:FREE )?DANCE|(?:INTRO(?:DUCTORY| OPEN)|BRONZE|SILVER|GOLD|ELITE|MASTERS(?: ELITE)?) (?:WOMEN|MEN)(?: (?:ARTISTIC|FREE\s*SKATE))?)$/i.test(text);
+    return /^(?:STAR\s*(?:10|[1-9])(?:\s*\/\s*[1-9])?(?:\s+(?:(?:Girls|Boys)\s+[UO]\d+|[UO]\d+\s+(?:Girls|Boys)|(?:(?:Individual|Team)\s+)?Elements|(?:[UO]\d+\s+)?Synchro|(?:Solo|Couples) Dance(?: \([\p{L} .'-]+\))?))?|(?:Creative Improv|(?:Group|Individual) Showcase)\s*\d+)$/iu.test(text);
+  };
   const names=new Map<string,string[]>();
   for(const skater of roster)if(!skater.identityPending){const key=normalizeName(skater.name);names.set(key,[...(names.get(key)||[]),skater.id]);}
   const rows:Participant[]=[];const rowIds=new Set<string>();let category='',section='',columns:number[]|undefined,categoryX:number|undefined;
@@ -26,12 +31,14 @@ export function parseInterimEntryPdf(pages:PdfItem[][],sourceUrl:string,roster:A
     }
     for(const line of lines){
       let cells=line.items.sort((a,b)=>a.x-b.x);const text=cells.map(item=>item.str).join(' ').trim();
+      if(/^STATISTICS FOR THIS REPORT$/i.test(text))continue;
       if(sectional&&cells.length===1&&sectionalCategory.test(text)&&cells[0].x>150){category=text;continue;}
       if(provincial){
         const atHeading=(!columns||Math.abs(cells[0].x-columns[0])<4);
         if(atHeading&&cells.length<=2&&provincialSection.test(text)){section=text.split(' (')[0].toUpperCase();category='';continue;}
-        if(atHeading&&cells.length===1&&provincialCategory.test(text)){
-          category=section==='ADULT'?`Adult ${text}`:text;
+        if(cells.length===1&&validCategory(text)){
+          category=section==='ADULT'&&!/^ADULT\b/i.test(text)?`Adult ${text}`:text;
+          categoryColumn=false;
           continue;
         }
       }
@@ -40,9 +47,14 @@ export function parseInterimEntryPdf(pages:PdfItem[][],sourceUrl:string,roster:A
         if(byCategoryTitle&&categoryX!==undefined&&Math.abs(categoryX-cells[0].x)>=4)throw Error('临时名单类别列位置待核对');
         categoryColumn=false;categoryX=cells[0].x;category=text;continue;
       }
-      if(byCategoryTitle&&!categoryColumn&&columns&&cells.length===1&&Math.abs(cells[0].x-columns[0])<4&&/^(?:FREE SKATE|ICE DANCE)$/i.test(text)){
+      if(byCategoryTitle&&cells.length===1&&(!columns||Math.abs(cells[0].x-columns[0])<4)&&/^(?:FREE\s*SKATE|ICE DANCE|SUPPLEMENTARY CATEGORIES|SYNCHRO)$/i.test(text)){
         category='';continue;
       }
+      if(byCategoryTitle&&columns&&cells.length===1&&Math.abs(cells[0].x-columns[1])<4&&/^Each name represents 1 entry\. Names listed from same team are$/i.test(text))continue;
+      if(byCategoryTitle&&columns&&cells.length===2&&Math.abs(cells[0].x-columns[0])<4&&/^STAR\s*[1-4] TEAM ELEMENTS$/i.test(cells[0].str)&&/^(?:Each name represents 1 entry\.|duplicate entries$)/i.test(cells[1].str)){
+        category=cells[0].str;continue;
+      }
+      if(byCategoryTitle&&/TEAM ELEMENTS/i.test(category)&&cells.length===1&&/^team is listed, there is a duplicate entry\.?$/i.test(text))continue;
       if(categoryColumn){
         if(!category&&page===0&&!(cells.length===4&&validCategory(cells[0].str)))continue;
         if(cells.length===4&&validCategory(cells[0].str)&&(!columns||cells[0].x<columns[0]-20)){
@@ -58,8 +70,13 @@ export function parseInterimEntryPdf(pages:PdfItem[][],sourceUrl:string,roster:A
         columns=cells.map(item=>item.x);
       }
       const values=columns.map(x=>cells.filter(item=>Math.abs(item.x-x)<4).map(item=>item.str).join(' ').trim());
-      if(cells.some(item=>!columns!.some(x=>Math.abs(item.x-x)<4))||values.some(value=>!value)||values.length!==3)throw Error(`临时名单第 ${page+1} 页存在无法可靠分列的报名行`);
-      const name=values[0]+' '+values[1],matches=names.get(normalizeName(name))||[],skaterIds=matches.length===1?matches:[];
+      const team=/\bSYNCHRO\b/i.test(category)&&!values[1]&&Boolean(values[0]&&values[2]);
+      if(cells.some(item=>!columns!.some(x=>Math.abs(item.x-x)<4))||(!team&&values.some(value=>!value))||values.length!==3)throw Error(`临时名单第 ${page+1} 页存在无法可靠分列的报名行`);
+      const firstNames=values[0].split(/\s*\/\s*/),lastNames=values[1].split(/\s*\/\s*/);
+      const dancePair=/COUPLES? DANCE/i.test(category)&&values.slice(0,2).every(value=>value.includes(' '));
+      const name=team?values[0]:dancePair?values[0]+' / '+values[1]:firstNames.length>1&&firstNames.length===lastNames.length
+        ?firstNames.map((first,index)=>first+' '+lastNames[index]).join(' / '):values[0]+' '+values[1];
+      const skaterIds=team?[]:[...new Set(name.split(/\s*\/\s*/).flatMap(part=>{const matches=names.get(normalizeName(part))||[];return matches.length===1?matches:[];}))];
       const id=category+'|'+normalizeName(name)+'|'+values[2];if(rowIds.has(id))throw Error('临时名单存在重复报名行，待核对');rowIds.add(id);
       rows.push({id,name,category,club:values[2],section:'',skaterIds,matchStatus:skaterIds.length?'官方临时名单同名匹配，身份待核对':'其他参赛者',sourceUrl});
     }

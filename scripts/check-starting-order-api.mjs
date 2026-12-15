@@ -1,13 +1,19 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {getDocumentProxy,extractTextItems} from 'unpdf';
-import {parseApiStartingOrder,importStartingOrderApp,startingOrderApp,startingCategory} from '../lib/starting-order-api.ts';
+import {parseApiStartingOrder,importStartingOrderApp,startingOrderApp,startingCategory,nationalEntryRows} from '../lib/starting-order-api.ts';
 import {scheduleRows,parseScheduleDocument,competitionSchedule} from '../lib/official-parser.ts';
 import {coachTimingEstimate} from '../lib/coach-timing.ts';
 import {clubEventResponse} from '../lib/club-response.ts';
 import {parseStartingOrderHtml} from '../lib/starting-order.ts';
 const fixture=JSON.parse(fs.readFileSync('tests/fixtures/sectionals-2026-starting-order-api.json','utf8'));
 const roster=[{id:'fixture-carson',name:'Carson Wang'},{id:'pending',name:'Nathaniel',identityPending:true}];
+const [nationalEntrant]=nationalEntryRows({CompetitorEntries:[
+  {competitorName:'Carson Wang',competitorClub:'Hamilton SC',competitorSection:'ON',sortOrder:null,competitorStatus:'ACTIVE'},
+  {competitorName:'Withdrawn Skater',competitorClub:'Hamilton SC',competitorStatus:'WITHDRAWN'}
+]},'Junior Men','https://skatingresults.ca/skatecanada/example/results',roster);
+assert.deepEqual(nationalEntrant.skaterIds,['fixture-carson']);
+assert.equal(nationalEntrant.club,'Hamilton SC');
 const short=fixture.segments.find(s=>/Short/.test(s.segmentName)),free=fixture.segments.find(s=>/Free/.test(s.segmentName));
 const orders=parseApiStartingOrder(fixture.entries[short.segmentId],startingCategory(fixture.category),short,fixture.documentUrl,roster);
 const carson=orders.find(o=>o.name==='Carson Wang');assert.equal(carson.startNumber,19);assert.equal(carson.warmupGroup,4);assert.equal(carson.individualTime,null);assert.deepEqual(carson.skaterIds,['fixture-carson']);assert.ok(carson.sourceUrl.endsWith('/'+short.segmentId+'/start'));

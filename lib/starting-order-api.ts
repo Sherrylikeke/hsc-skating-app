@@ -49,6 +49,48 @@ export function parseApiStartingOrder(payload:unknown,category:string,segment:Ap
     return [{id:documentUrl+'|'+segment.segmentId+'|'+name,name,category:fullCategory,program:programOf(fullCategory),startNumber:number,warmupGroup:positiveInteger(warmup)?warmup:null,...timing,...draw,individualTime:null,sourceUrl:documentUrl.split('#')[0]+'#/seg/'+segment.segmentId+'/start',sourceDocumentUrl:documentUrl,sourceSegmentId:segment.segmentId,page:0,skaterIds}];
   });
 }
+
+export function nationalEntryRows(payload:unknown,category:string,sourceUrl:string,roster:Roster):Participant[]{
+  const names=new Map<string,string[]>();
+  for(const skater of roster){
+    if(skater.identityPending)continue;
+    const key=normalizeName(skater.name);
+    names.set(key,[...(names.get(key)||[]),skater.id]);
+  }
+  return apiEntries(payload).flatMap(entry=>{
+    const name=typeof entry.competitorName==='string'?entry.competitorName.trim():'';
+    if(!name||withdrawn(entry))return [];
+    const club=typeof entry.competitorClub==='string'?entry.competitorClub.trim():'';
+    const section=typeof entry.competitorSection==='string'?entry.competitorSection.trim():'';
+    const skaterIds=[...new Set(name.split(/\s*\/\s*/).flatMap(person=>{
+      const ids=names.get(normalizeName(person))||[];
+      return ids.length===1?ids:[];
+    }))];
+    return [{id:category+'|'+normalizeName(name),name,category,club,section,skaterIds,sourceUrl,
+      matchStatus:skaterIds.length?'官方名单同名匹配，身份待核对':'其他参赛者'}];
+  });
+}
+
+export async function importNationalEntries(html:string,url:string,roster:Roster,read:ReadBytes){
+  const app=startingOrderApp(html,url);
+  if(!app)return null;
+  const json=async(path:string)=>JSON.parse(new TextDecoder().decode(await read(app.api+'/'+path,3_000_000)));
+  const categories=(await json('event/'+app.eventId+'/categories')).Categories as ApiCategory[];
+  if(!Array.isArray(categories)||categories.length>40)throw Error('全国赛事类别接口格式待核对');
+  const eligible=categories.filter(category=>uuid(category.categoryId)&&/^(?:Singles|Pairs|Ice Dance|Solo Dance)$/i.test(category.disciplineName||''));
+  if(eligible.length>18)throw Error('全国赛事报名类别超过本轮读取范围');
+  const participants:Participant[]=[],errors:string[]=[];
+  for(const category of eligible){
+    const label=startingCategory(category);
+    try{
+      const segments=(await json('category/'+category.categoryId+'/segments')).Segments as ApiSegment[];
+      if(!Array.isArray(segments)||segments.length>4)throw Error('项目接口格式待核对');
+      const first=segments.find(segment=>uuid(segment.segmentId)&&segment.performanceOrder===1)??segments[0];
+      if(first&&uuid(first.segmentId))participants.push(...nationalEntryRows(await json('segment/'+first.segmentId+'/entries'),label,url,roster));
+    }catch{errors.push(label+' 的全国赛事名单待核对');}
+  }
+  return {participants,errors};
+}
 function estimateFreeOrder(short:ApiSegment,free:ApiSegment,shortEntries:ApiEntry[],freeEntries:ApiEntry[],category:string,documentUrl:string,roster:Roster):StartingOrder[]{
   if(short.performanceOrder!==1||free.performanceOrder!==2||short.resultsAuthorized!==true||short.resultsVisible!==true||
     short.segmentStatus!=='COMPLETE'||free.segmentStatus!=='PENDING'||!positiveInteger(free.warmUpGroupMaxSize)||free.warmUpGroupMaxSize>6)return [];
