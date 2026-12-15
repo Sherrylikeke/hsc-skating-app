@@ -29,6 +29,7 @@ export function discoverDocuments(html:string,base:string):OfficialDocument[]{
     const href=attribute(match[1],'href');if(!href)continue;
     let url:URL;try{url=new URL(href,base);}catch{continue;}
     if(url.protocol!=='https:')continue;
+    if(/^(?:www\.)?skatecanada\.ca$/.test(url.hostname)&&/^\/events\/results\/?$/i.test(url.pathname))continue;
     const label=plain(match[2]);const signal=label+' '+url.pathname;
     const scoring=/^(?:www\.)?skatingresults\.ca$/.test(url.hostname)&&/^\/skatecanada\/[a-z0-9-]+\/results\/?$/i.test(url.pathname);
     const kind=/schedule/i.test(signal)?'schedule':scoring||/start(?:ing)?[ -]*order|SO\.pdf$/i.test(signal)?'start-order':/(?:entry|interim)[\s_-]*list|cssEntryList|entries/i.test(signal)?'entries':/result/i.test(signal)?'results':null;

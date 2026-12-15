@@ -15,7 +15,7 @@ import {drainOutbox} from './member-messages';
 import {eventNeedsReview} from './club-response';
 import {historyImportStatus,importHistory,resultHub,selectHistoryImports} from './history-import';
 import {reconcileOfficialRoster} from './official-roster';
-import {canadaWinterGames,mergeNationalEvents,skateCanadaCalendar,skateCanadaEvents,teamOntarioAnnouncement,teamOntarioEntries} from './national-events';
+import {canadaWinterGames,discardOtherNationalEvents,isEventScoringSource,mergeNationalEvents,skateCanadaCalendar,skateCanadaEvents,teamOntarioAnnouncement,teamOntarioEntries} from './national-events';
 const allowedHosts=new Set(['skateontario.org','www.skateontario.org','dstools.ca','www.dstools.ca','skatingresults.ca','www.skatingresults.ca',
   'skatecanada.ca','www.skatecanada.ca','noticeboard.skatecanada.ca','canadagames.ca','www.canadagames.ca','jeuxducanada2027.ca','www.jeuxducanada2027.ca']);
 async function source(url:string,maxBytes=3_000_000):Promise<Uint8Array>{
@@ -62,7 +62,7 @@ async function syncCalendarBody(){
       if(previous){fromCalendar.push({...previous,...item,registrations:mergeRegistrations(item.registrations||[],previous.registrations||[]),offeredCategories:[...new Set([...(previous.offeredCategories||[]),...(item.offeredCategories||[])])],documents:previous.documents,participants:previous.participants,blocks:previous.blocks,entryStatus:previous.entryStatus,scheduleStatus:previous.scheduleStatus,detailCheckedAt:previous.detailCheckedAt,detailError:previous.officialModified!==item.officialModified?'官网页面有修订，名单与赛程等待复核':previous.detailError});}else fromCalendar.push(item);
     }
     // The upstream calendar filters by first day, so later days of a live meet can be absent.
-    const incoming=retainOngoingEvents(fromCalendar,existing.values(),start);
+    const incoming=retainOngoingEvents(fromCalendar,existing.values(),start).map(discardOtherNationalEvents);
     const linkChecks=[];
     for(const candidate of selectLinkEvents(incoming,start)){
       const refreshed=await refreshEventLinks(candidate,now,async url=>new TextDecoder().decode(await source(url)));
@@ -98,7 +98,8 @@ async function syncCalendarBody(){
   }catch(error){await putSyncStatus({error:message(error)});throw error;}
 }
 async function syncEventBody(id:string){
-  const existing=await readLiveEvent(id);if(!existing)throw new Error('请先同步官网日历');
+  const stored=await readLiveEvent(id);if(!stored)throw new Error('请先同步官网日历');
+  const existing=discardOtherNationalEvents(stored);
   let roster=await profiles();
   let rosterProfilesAdded=0;
   const matchingRosterHash=await hashBytes(new TextEncoder().encode(JSON.stringify(roster.map(row=>({id:row.id,name:row.name,identityPending:row.identityPending===true})).sort((first,second)=>first.id.localeCompare(second.id)))));
@@ -127,7 +128,7 @@ async function syncEventBody(id:string){
         const hubBytes=await source(hub.url);
         const linked=startingOrdersInDirectory(new TextDecoder().decode(hubBytes),resolvedSourceUrl(hubBytes,hub.url),hub.url);
         if(linked.length&&hub.kind==='start-order')discovered.splice(discovered.indexOf(hub),1);
-        for(const doc of linked)if(!discovered.some(d=>d.url===doc.url))discovered.push(doc);
+        for(const doc of linked)if(isEventScoringSource(event,doc.url)&&!discovered.some(d=>d.url===doc.url))discovered.push(doc);
       }catch(error){errors.push('出场资料页面：'+message(error));}
     }
     const documents=discovered.map(document=>({...existing.documents.find(old=>old.url===document.url),...document}));

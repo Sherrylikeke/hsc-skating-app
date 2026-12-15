@@ -22,6 +22,26 @@ function nationalEvent(metadata:Pick<LiveEvent,'id'|'name'|'url'|'source'|'start
 
 export const eventSlug=(url:string)=>new URL(url).pathname.split('/').filter(Boolean).at(-1);
 
+export function isEventScoringSource(event:Pick<LiveEvent,'source'|'url'>,sourceUrl:string):boolean{
+  if(event.source!=='Skate Canada')return true;
+  const url=new URL(sourceUrl,event.url);
+  if(!/^(?:www\.)?skatingresults\.ca$/i.test(url.hostname))return true;
+  const path=url.pathname.match(/^\/skatecanada\/([a-z0-9-]+)\/results\/?$/i);
+  return path?.[1]===eventSlug(event.url);
+}
+
+export function discardOtherNationalEvents(event:LiveEvent):LiveEvent{
+  if(event.source!=='Skate Canada')return event;
+  const belongs=(url:string)=>isEventScoringSource(event,url);
+  const documents=event.documents.filter(doc=>belongs(doc.url));
+  const participants=event.participants.filter(entry=>belongs(entry.sourceUrl));
+  const startingOrders=event.startingOrders?.filter(order=>belongs(order.sourceDocumentUrl||order.sourceUrl));
+  if(documents.length===event.documents.length&&participants.length===event.participants.length&&startingOrders?.length===event.startingOrders?.length)return event;
+  return {...event,documents,participants,startingOrders,
+    entryStatus:participants.length?event.entryStatus:'等待本场官方名单',
+    startingOrderStatus:startingOrders?.length?event.startingOrderStatus:'等待本场官方出场顺序'};
+}
+
 export function skateCanadaEvents(html:string,checkedAt:string):LiveEvent[]{
   const cards=[...html.matchAll(/<img\b[^>]*\balt=["'](20\d{2}[^"']+)["'][^>]*>/gi)];
   const events=new Map<string,LiveEvent>();

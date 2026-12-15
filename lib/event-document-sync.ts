@@ -1,4 +1,5 @@
 import {discoverDocuments} from './official-parser.ts';
+import {isEventScoringSource} from './national-events.ts';
 import type {LiveEvent,OfficialDocument} from './club-types.ts';
 
 export function isInterimEntry(document:OfficialDocument){
@@ -6,7 +7,7 @@ export function isInterimEntry(document:OfficialDocument){
 }
 
 export function discoverEventDocuments(event:LiveEvent,html:string){
-  const documents=discoverDocuments(html,event.url).map(document=>({
+  const documents=discoverDocuments(html,event.url).filter(document=>isEventScoringSource(event,document.url)).map(document=>({
     ...(event.savedInterimEntry?.url===document.url?event.savedInterimEntry:undefined),
     ...event.documents.find(previous=>previous.url===document.url),...document
   }));

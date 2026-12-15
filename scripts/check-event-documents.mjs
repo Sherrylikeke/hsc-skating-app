@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import {selectLinkEvents,refreshEventLinks,entryDocumentFor} from '../lib/event-document-sync.ts';
 import {retainOngoingEvents,selectDetailEvents} from '../lib/sync-selection.ts';
 import {clubEventResponse} from '../lib/club-response.ts';
-import {canadaWinterGames,mergeNationalEvents,skateCanadaEvents,teamOntarioAnnouncement,teamOntarioEntries} from '../lib/national-events.ts';
+import {officialEventId} from '../lib/club-types.ts';
+import {canadaWinterGames,discardOtherNationalEvents,mergeNationalEvents,skateCanadaEvents,teamOntarioAnnouncement,teamOntarioEntries} from '../lib/national-events.ts';
 const checks=[];
 const officialNational=skateCanadaEvents(`
   <img alt="2027 Canadian National Skating Championships" src="/photo.jpg">
@@ -18,9 +19,21 @@ const combined=mergeNationalEvents(priorOntario,[...officialNational,canadaWinte
 assert.equal(combined.length,3);
 assert.deepEqual(combined.map(event=>event.source),['Skate Canada','Skate Canada','Canada Games']);
 assert.equal(combined[0].id,'SO-326985');
+assert.ok(combined.every(event=>officialEventId.test(event.id)));
+assert.ok(!officialEventId.test('SC-2027/../../not-an-event'));
 const nationalDraw=await refreshEventLinks(combined[0],'2027-01-02',async()=>
+  '<a href="https://skatecanada.ca/events/results/">Results</a>'+
+  '<a href="https://skatingresults.ca/skatecanada/2026-2027-skate-canada-challenge/results">Another event</a>'+
   '<a href="https://skatingresults.ca/skatecanada/2027-canadian-national-skating-championships/results"></a>');
+assert.equal(nationalDraw.documents.length,1);
 assert.equal(nationalDraw.documents[0].kind,'start-order');
+const wrong='https://skatingresults.ca/skatecanada/2026-2027-skate-canada-challenge/results';
+const right=nationalDraw.documents[0].url;
+const mislabelled={...nationalDraw,participants:[{id:'wrong',sourceUrl:wrong},{id:'right',sourceUrl:right}],
+  startingOrders:[{id:'wrong',sourceUrl:wrong+'#/draw'},{id:'right',sourceUrl:right+'#/draw'}]};
+const cleaned=discardOtherNationalEvents(mislabelled);
+assert.deepEqual(cleaned.participants.map(entry=>entry.id),['right']);
+assert.deepEqual(cleaned.startingOrders.map(order=>order.id),['right']);
 const announcementUrl='https://skateontario.org/team-ontario-2027-canada-winter-games/';
 assert.equal(teamOntarioAnnouncement([
   {id:4,type:'post',subtype:'post',url:announcementUrl,title:'2027 Canada Winter Games Coaching team – Call of Interest'},
