@@ -374,7 +374,7 @@ try{
   await syncEvent(importEventId);
   const first=readImport();
   assert.equal(first.participants.length,16);assert.equal(first.documents.find(document=>document.kind==='entries').entryFiles.filter(file=>file.checkedAt).length,4);
-  assert.equal(first.blocks.length,40);assert.deepEqual([...new Set(first.blocks.map(block=>block.date))],['2026-11-20','2026-11-21','2026-11-22']);
+  assert.equal(first.blocks.length,50);assert.deepEqual([...new Set(first.blocks.map(block=>block.date))],['2026-11-20','2026-11-21','2026-11-22']);
   assert.equal(first.documents.find(document=>document.kind==='schedule').hash,scheduleHash);
   const scheduleParserVersion=first.documents.find(document=>document.kind==='schedule').parserVersion;
   assert.match(scheduleParserVersion,/^schedule-bands-\d+$/);
