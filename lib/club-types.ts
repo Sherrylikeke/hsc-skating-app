@@ -5,6 +5,7 @@ export type HistoryRecord={record_id:string;name:string;club:string;section:stri
 export type HistoryEvent={id:string;name:string;url:string;start:string;end:string;recordCount:number;skaterIds:string[];teamCount:number;dateBasis:string};
 export type OfficialDocument={url:string;label:string;kind:'schedule'|'entries'|'results'|'start-order';category?:string;sourceDirectoryUrl?:string;hash?:string;matchingRosterHash?:string;checkedAt?:string;attemptedAt?:string;attemptedParserVersion?:string;parserVersion?:string;entryCount?:number;entryFiles?:OfficialDocument[];removedFromDirectory?:true;error?:string};
 export const ENTRY_PDF_VERSION='entry-pdf-4';
+export const officialEventId=/^(?:SO-[0-9]+|SC-[0-9]{4}(?:-[a-z0-9]+){1,12}|CWG-[0-9]{4})$/;
 export type EventRegistration={kind:'public'|'assigned';opens:string;closes?:string;opensTime?:string;closesTime?:string;timezone?:string;url:string;sourceUrl:string};
 export const STARTING_DRAW_VERSION='starting-draw-3';
 export const STARTING_DRAW_READER_VERSION='starting-draw-4';
