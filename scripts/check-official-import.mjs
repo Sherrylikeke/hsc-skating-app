@@ -46,7 +46,9 @@ checks.push('count mismatches, scans and unaligned name rows fail closed rather 
 const scheduleUrl='https://skateontario.org/wp-content/uploads/2026/07/Keswick-schedule-for-posting-1.pdf';
 const schedule=parseScheduleDocument(fixtures['keswick-2026-schedule'],scheduleUrl);
 const byDate=schedule.blocks.reduce((counts,block)=>({...counts,[block.date]:(counts[block.date]||0)+1}),{});
-assert.deepEqual(byDate,{'2026-11-20':20,'2026-11-21':16,'2026-11-22':4});
+assert.deepEqual(byDate,{'2026-11-20':20,'2026-11-21':20,'2026-11-22':10});
+assert.ok(schedule.blocks.some(block=>block.category==='Special Olympics Women Level 3 Freeskate'&&block.start==='12:00'));
+assert.ok(schedule.blocks.some(block=>block.category==='Star 7 Artistic - Group 2'&&block.date==='2026-11-22'&&block.start==='13:15'));
 assert.ok(schedule.blocks.some(block=>block.date==='2026-11-20'&&block.rink==='GREEN RINK'&&block.start==='10:00'));
 assert.ok(schedule.blocks.some(block=>block.date==='2026-11-21'&&block.rink==='BLUE RINK'&&block.start==='08:00'));
 assert.ok(schedule.warnings.length>0);
