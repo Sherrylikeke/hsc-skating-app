@@ -79,7 +79,7 @@ export async function actor(database: D1Database, identity: Identity | null, req
 export async function accessibleSkaters(database: D1Database, member: Member): Promise<string[]> {
   if (member.role === 'admin' && member.status === 'active') return [];
   if (member.status !== 'active' || !member.role) return [];
-  const {results} = await database.prepare('SELECT r.skater_id FROM hsc_relations r JOIN hsc_admissions a ON a.skater_id=r.skater_id AND a.admitted=1 WHERE r.member_id=? AND r.kind=? AND r.active=1').bind(member.id, member.role).all<{skater_id: string}>();
+  const {results} = await database.prepare('SELECT r.skater_id FROM hsc_relations r JOIN hsc_admissions a ON a.skater_id=r.skater_id AND a.admitted=1 WHERE r.member_id=? AND r.kind=? AND r.active=1 AND COALESCE(json_extract(a.payload,\'$.archived\'),0)<>1').bind(member.id, member.role).all<{skater_id: string}>();
   return results.map(row => row.skater_id);
 }
 export async function assertSkater(database: D1Database, member: Member, skaterId: string, write = false) {
@@ -94,7 +94,12 @@ export async function schedulePreferences(database:D1Database,member:Member,appr
   const {results}=await database.prepare('SELECT skater_id,pinned FROM hsc_home_skaters WHERE member_id=?').bind(member.id).all<{skater_id:string;pinned:number}>();
   const hidden=new Set(results.filter(row=>!row.pinned).map(row=>row.skater_id));
   const chosen=results.filter(row=>row.pinned).map(row=>row.skater_id),parent=isParentAccount(member);
-  const ordered=[...new Set(parent?[...chosen,...defaults]:[...defaults,...chosen])].filter(id=>!hidden.has(id));
+  let ordered=[...new Set(parent?[...chosen,...defaults]:[...defaults,...chosen])].filter(id=>!hidden.has(id));
+  if(ordered.length){
+    const {results:archived}=await database.prepare("SELECT skater_id FROM hsc_admissions WHERE json_extract(payload,'$.archived')=1 AND skater_id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ordered)).all<{skater_id:string}>();
+    const archivedIds=new Set(archived.map(row=>row.skater_id));
+    ordered=ordered.filter(id=>!archivedIds.has(id));
+  }
   const preferredSkaterIds=parent?ordered.slice(0,PARENT_SKATER_LIMIT):ordered;
   return {preferredSkaterIds,membershipClaimStatus:claim?.status??null};
 }
@@ -103,7 +108,7 @@ export async function scheduleSkaterIds(database:D1Database,member:Member):Promi
   return preferences.preferredSkaterIds;
 }
 export async function admittedIDs(database: D1Database, ids: string[]) {
-  const {results} = await database.prepare('SELECT skater_id FROM hsc_admissions WHERE admitted=1 AND skater_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all<{skater_id: string}>();
+  const {results} = await database.prepare('SELECT skater_id FROM hsc_admissions WHERE admitted=1 AND COALESCE(json_extract(payload,\'$.archived\'),0)<>1 AND skater_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all<{skater_id: string}>();
   if (ids.some(id => !results.some(row => row.skater_id === id))) throw new AccessError(400, '请先由管理员确认选手会员准入');
 }
 export function relationStatement(database: D1Database, memberId: string, skaterId: string, kind: Role, approvedBy: string) {

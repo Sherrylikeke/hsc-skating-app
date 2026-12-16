@@ -6,5 +6,8 @@
 .club-app.role-admin .club-profile .club-profile-edit{display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:9px 12px;border:1px solid #c6d3e4;border-radius:7px;color:#294f7e;font-size:13px;font-weight:600;flex-shrink:0}
 
 .club-skater-editor-backdrop{z-index:200}
+.club-skater-roster-status{border-top:1px solid #d9e2ef;margin-top:18px;padding-top:12px}
+.club-skater-roster-status p{margin:0 0 8px;font-size:14px}
+.club-skater-roster-status button{min-height:44px;margin-right:8px}
 
 @media(max-width:650px){.club-profile{display:grid;grid-template-columns:52px minmax(0,1fr);gap:14px;align-items:start}.club-profile>.club-initial.large{width:52px;height:52px;font-size:18px}.club-profile>.club-profile-info{min-width:0;width:100%}.club-profile .club-profile-info h2{font-size:19px;line-height:1.45;overflow-wrap:anywhere}.club-app.role-admin .club-profile .club-profile-edit{grid-column:1/-1;justify-self:start;margin:0;max-width:100%}.club-profile>.club-profile-stats{grid-column:1/-1}}

@@ -176,10 +176,13 @@ async function adminWrite(database: D1Database, member: Member, operation: strin
     if (!candidate && !existing && !/^HSC-NEW-[a-f0-9-]{36}$/.test(id)) throw new AccessError(400, '新增选手需要新的资料编号');
     const name = stringField(body.name || candidate?.name, 120);
     const payload = {name, training: body.training === true, identityPending: body.identityPending === true, representedClubs: stringField(body.representedClubs, 500, true)};
-    await database.batch([
-      database.prepare('INSERT INTO hsc_admissions (skater_id,admitted,payload,updated_by,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(skater_id) DO UPDATE SET admitted=excluded.admitted,payload=excluded.payload,updated_by=excluded.updated_by,updated_at=excluded.updated_at').bind(id, body.admitted === true ? 1 : 0, JSON.stringify(payload), member.id, nowISO()),
-      audit(database, member.id, 'admission', id, {admitted: body.admitted === true, before: existing?.payload || candidate, after: payload}),
+    const operationId=crypto.randomUUID(),time=nowISO();
+    const saved=await database.batch([
+      database.prepare("INSERT INTO hsc_audit (id,actor_id,action,subject_id,payload,created_at) SELECT ?,?,'admission',?,?,? WHERE NOT EXISTS (SELECT 1 FROM hsc_admissions WHERE skater_id=? AND json_extract(payload,'$.archived')=1)")
+        .bind(operationId,member.id,id,JSON.stringify({admitted:body.admitted===true,before:existing?.payload||candidate,after:payload}),time,id),
+      database.prepare('INSERT INTO hsc_admissions (skater_id,admitted,payload,updated_by,updated_at) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM hsc_audit WHERE id=?) ON CONFLICT(skater_id) DO UPDATE SET admitted=excluded.admitted,payload=excluded.payload,updated_by=excluded.updated_by,updated_at=excluded.updated_at').bind(id,body.admitted===true?1:0,JSON.stringify(payload),member.id,time,operationId),
     ]);
+    if(!saved[0].meta.changes)throw new AccessError(409,'Restore the archived skater before admitting them.');
     return json({ok: true});
   }
   if (operation === 'invite') {
@@ -230,7 +233,7 @@ async function adminWrite(database: D1Database, member: Member, operation: strin
     }
     const operationId = crypto.randomUUID();
     const gate = 'EXISTS (SELECT 1 FROM hsc_audit WHERE id=?)';
-    const statements = [database.prepare("INSERT INTO hsc_audit (id,actor_id,action,subject_id,payload,created_at) SELECT ?,?,'claim-review',?,?,? WHERE EXISTS (SELECT 1 FROM hsc_claims WHERE id=? AND status='pending') AND EXISTS(SELECT 1 FROM hsc_members WHERE id=? AND status=? AND role IS ? AND auth_version=?)").bind(operationId, member.id, id, JSON.stringify({accepted, ids}), nowISO(), id,target.id,target.status,target.role,target.auth_version),database.prepare(`UPDATE hsc_claims SET status=?,reviewed_by=? WHERE id=? AND ${gate}`).bind(accepted ? 'approved' : 'rejected', member.id, id, operationId)];
+    const statements = [database.prepare("INSERT INTO hsc_audit (id,actor_id,action,subject_id,payload,created_at) SELECT ?,?,'claim-review',?,?,? WHERE EXISTS (SELECT 1 FROM hsc_claims WHERE id=? AND status='pending') AND EXISTS(SELECT 1 FROM hsc_members WHERE id=? AND status=? AND role IS ? AND auth_version=?) AND NOT EXISTS (SELECT 1 FROM hsc_admissions WHERE json_extract(payload,'$.archived')=1 AND skater_id IN (SELECT value FROM json_each(?)))").bind(operationId, member.id, id, JSON.stringify({accepted, ids}), nowISO(), id,target.id,target.status,target.role,target.auth_version,JSON.stringify(accepted?ids:[])),database.prepare(`UPDATE hsc_claims SET status=?,reviewed_by=? WHERE id=? AND ${gate}`).bind(accepted ? 'approved' : 'rejected', member.id, id, operationId)];
     if (accepted) {
       // Preserve effective revocations when an existing skater was previously unadmitted.
       statements.push(...existingParentIds.map(id=>database.prepare(`UPDATE hsc_relations SET active=0 WHERE skater_id=? AND EXISTS(SELECT 1 FROM hsc_admissions WHERE skater_id=? AND admitted=0) AND ${gate}`).bind(id,id,operationId)));

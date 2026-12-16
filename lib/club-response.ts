@@ -7,7 +7,11 @@ function documentNeedsReview(document:OfficialDocument):boolean{
 
 export const eventNeedsReview=(event:LiveEvent)=>!!event.detailError||!!event.linksError||event.documents.some(documentNeedsReview);
 
-export function clubEventResponse(event:LiveEvent,admin:boolean):ClubEvent{
+export function clubEventResponse(event:LiveEvent,admin:boolean,archivedIds:ReadonlySet<string>=new Set()):ClubEvent{
+  if(archivedIds.size){
+    event={...event,participants:event.participants.map(participant=>({...participant,skaterIds:participant.skaterIds.filter(id=>!archivedIds.has(id))})),
+      startingOrders:event.startingOrders?.map(order=>({...order,skaterIds:order.skaterIds.filter(id=>!archivedIds.has(id))}))};
+  }
   const needsReview=eventNeedsReview(event);
   const sourceStatus={lastSuccess:event.detailSuccessAt||(!needsReview?event.detailCheckedAt:undefined),lastAttempt:event.detailCheckedAt,needsReview,retainedSchedule:!!event.scheduleRetained};
   if(admin)return {...event,needsReview,sourceStatus};

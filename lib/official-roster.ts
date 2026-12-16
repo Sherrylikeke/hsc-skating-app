@@ -49,8 +49,8 @@ export async function reconcileOfficialRoster(database:D1Database,roster:ClubSka
         COALESCE(json_extract(payload,'$.normalizedName'),lower(trim(json_extract(payload,'$.name')))) IN
         (SELECT value FROM json_each(?))`).bind(JSON.stringify(concurrent)).all<{skater_id:string;payload:string}>();
       for(const saved of results){
-        const profile=JSON.parse(saved.payload) as {name:string;identityPending?:boolean};
-        if(profile.identityPending)continue;
+        const profile=JSON.parse(saved.payload) as {name:string;identityPending?:boolean;archived?:boolean};
+        if(profile.identityPending||profile.archived)continue;
         const key=normalizeName(profile.name);
         names.set(key,[...(names.get(key)||[]),saved.skater_id]);
       }

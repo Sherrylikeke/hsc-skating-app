@@ -9,7 +9,11 @@ const normalizedName=(value:string)=>value.normalize('NFKC').toLocaleLowerCase()
 async function registrationNames(database:D1Database){
   const {results}=await database.prepare('SELECT skater_id,payload FROM hsc_admissions').all<{skater_id:string;payload:string}>();
   const names=new Map(roster.map(skater=>[skater.id,skater.name]));
-  for(const row of results){const profile=JSON.parse(row.payload) as {name:string};names.set(row.skater_id,profile.name);}
+  for(const row of results){
+    const profile=JSON.parse(row.payload) as {name:string;archived?:boolean};
+    if(profile.archived===true)names.delete(row.skater_id);
+    else names.set(row.skater_id,profile.name);
+  }
   return names;
 }
 export async function registrationSuggestions(database:D1Database,query:string){
