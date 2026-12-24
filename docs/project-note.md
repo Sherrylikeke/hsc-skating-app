@@ -856,3 +856,8 @@
 ### 2026-12-24 · Event eligibility
 - Limit personal event links, orders and new result imports to HSC entries and two owner-approved profile exceptions. Hide clear external entries from the active roster using the latest dated competition. Keep stored history. Hamilton synchro teams count for calendar inclusion.
 - Both type checks, isolated roster/calendar checks and history import checks passed. Publication pending with national schedule integration.
+
+### 2026-12-24 · National events and Club Calendar, Sites V71 live
+- Read Skate Canada scoring pages when an event only links a schedule. Parse the verified 2027 Nationals and Trophy rink grids. Use the senior women's free warm-up group when available. Include the owner-confirmed Trophy event in Club Calendar pending its entries.
+- Production sync readback on Dec 24 showed Nationals 116 participants, 2 linked skaters and 46 blocks, Trophy 51 blocks pending entries, Leaside 688 participants and 0 linked. No live admin browser session. Port Carling entry list is available but its separate schedule format remains unsupported.
+- Both type checks and Site build passed. Checked public scoring data, the two PDF layouts and group selection. The isolated Site suite passed 23/23 using Git PDF fixtures and updated eligibility scenarios in scripts/check-members.mjs. Test-only revisions are in GitHub.

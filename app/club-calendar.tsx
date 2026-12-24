@@ -146,7 +146,8 @@ export default function ClubCalendar({events,skaters,notices,admin,onEvent,reloa
         <span className="agenda-date">{format(item.start)}{item.end!==item.start&&' – '+format(item.end)}
           {item.time&&<small>{item.time} ET</small>}</span>
         <span className="agenda-body"><span className="agenda-kind">{live&&text('Today · ','今天 · ')}{labels[item.kind]}</span>
-          <strong>{item.title}</strong>{item.location&&<small>{item.location}</small>}
+          <strong>{item.title}</strong>
+          {item.kind==='competition'&&item.pending&&<small>{text('Entry list pending','参赛名单待公布')}</small>}{item.location&&<small>{item.location}</small>}
           {item.details&&<small>{item.details}</small>}
         </span>
       </>;

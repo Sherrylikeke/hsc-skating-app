@@ -195,9 +195,14 @@ export function scheduleRows(events:Array<Pick<LiveEvent,'id'|'name'|'url'|'time
         const matchedOrder=drawCategory?orderFor(event.startingOrders||[],id,drawCategory,separateDraw?entry.category:undefined):undefined;
         const order=!competition&&matchedOrder?.estimatedFromShort?undefined:matchedOrder;
         if(block.range&&order&&(order.startNumber<block.range[0]||order.startNumber>block.range[1]))continue;
+        const nationalFree=event.id==='SO-326985'&&/^Senior Women Free Groups? /i.test(block.category);
+        if(nationalFree&&order?.warmupGroup){
+          const groups=block.category.match(/\d+/g)?.map(Number);
+          if(!groups?.includes(order.warmupGroup))continue;
+        }
         const startingOrder=competition?order:undefined;
         const entryDetails=categoryDetails(entry.category),blockDetails=categoryDetails(block.category);
-        const uncertain=(block.group!==null&&group===null&&(!order||groupOf(order.category)!==block.group))||
+        const uncertain=(block.group!==null&&!(nationalFree&&order?.warmupGroup)&&group===null&&(!order||groupOf(order.category)!==block.group))||
           (block.range!==null&&!order)||!!(blockDetails.ages.length&&!entryDetails.ages.length)||!!(blockDetails.bands?.length&&!entryDetails.bands?.length)||
           !!(!order&&entryDetails.adultLevel&&matching.filter(candidate=>candidate.activity===block.activity).length>1);
         const rowId=`${event.id}|${id}|${block.id}`;

@@ -338,7 +338,7 @@ const rematchPayload = {name:'Verified Test Fullname',identityPending:true,train
 database.database.prepare('INSERT INTO hsc_admissions (skater_id,admitted,payload,updated_by,updated_at) VALUES (?,1,?,?,?)').run(rematchSkaterId,JSON.stringify(rematchPayload),'owner',new Date().toISOString());
 database.database.prepare('INSERT INTO live_events (id,payload,updated_at) VALUES (?,?,?)').run(rematchEventId,JSON.stringify({...fixture,id:rematchEventId,url:'https://skateontario.org/rematch/',documents:[],participants:[],blocks:[],startingOrders:[]}),new Date().toISOString());
 const originalFetch = globalThis.fetch;
-globalThis.fetch = async input => new Response(new URL(input).pathname === '/rematch/entries.html' ? '<table><tr data-category="Novice Men" data-club="Test Club"><td><span class="skater-name">Verified Test Fullname</span></td></tr></table>' : '<a href="https://skateontario.org/rematch/entries.html">Entry List</a>');
+globalThis.fetch = async input => new Response(new URL(input).pathname === '/rematch/entries.html' ? '<table><tr data-category="Novice Men" data-club="Hamilton Skating Club"><td><span class="skater-name">Verified Test Fullname</span></td></tr><tr data-category="Novice Men" data-club="Test Club"><td><span class="skater-name">Verified Test Fullname</span></td></tr></table>' : '<a href="https://skateontario.org/rematch/entries.html">Entry List</a>');
 try {
   await syncEvent(rematchEventId);
   const first = JSON.parse(database.database.prepare('SELECT payload FROM live_events WHERE id=?').get(rematchEventId).payload);
@@ -349,6 +349,7 @@ try {
   assert.equal(second.documents[0].hash,first.documents[0].hash);
   assert.notEqual(second.documents[0].matchingRosterHash,first.documents[0].matchingRosterHash);
   assert.deepEqual(second.participants[0].skaterIds,[rematchSkaterId]);
+  assert.deepEqual(second.participants[1].skaterIds,[],'An outside-club entry stays unlinked after name verification');
   const count = database.database.prepare('SELECT count(*) AS count FROM hsc_changes WHERE event_id=?').get(rematchEventId).count;
   await syncEvent(rematchEventId);
   assert.equal(database.database.prepare('SELECT count(*) AS count FROM hsc_changes WHERE event_id=?').get(rematchEventId).count,count);
@@ -362,10 +363,11 @@ const staleScheduleParserVersion='schedule-bands-3';
 const importFixture={...fixture,id:importEventId,url:importUrl,documents:[{kind:'schedule',url:importUrl+'schedule.pdf',hash:scheduleHash,parserVersion:staleScheduleParserVersion}],participants:[],startingOrders:[]};
 database.database.prepare('INSERT INTO live_events (id,payload,updated_at) VALUES (?,?,?)').run(importEventId,JSON.stringify(importFixture),new Date().toISOString());
 database.database.prepare('INSERT INTO hsc_admissions (skater_id,admitted,payload,updated_by,updated_at) VALUES (?,1,?,?,?)').run('fixture-gold',JSON.stringify({name:'Alexis Collins',identityPending:false,training:true}),'owner',new Date().toISOString());
+const homeEntry=fs.readFileSync('tests/fixtures/niagara-2026-star2-group1-entry.pdf');
 let invalidImport=false;
 globalThis.fetch=async input=>{
   const pathname=new URL(input).pathname;
-  if(pathname.endsWith('.pdf'))return new Response(invalidImport?'invalid PDF revision':pathname.endsWith('schedule.pdf')?scheduleBytes:entryBytes);
+  if(pathname.endsWith('.pdf'))return new Response(invalidImport?'invalid PDF revision':pathname.endsWith('schedule.pdf')?scheduleBytes:pathname.endsWith('entry-5.pdf')?homeEntry:entryBytes);
   if(pathname.endsWith('/entries/'))return new Response(Array.from({length:6},(_,index)=>'<a href="entry-'+index+'.pdf">Entry List</a>').join(''));
   return new Response('<a href="'+importUrl+'entries/">Entry Lists</a><a href="'+importUrl+'schedule.pdf">Schedule</a>');
 };
@@ -382,7 +384,9 @@ try{
   assert.match(first.entryStatus,/4\/6/);assert.match(first.scheduleStatus,/部分导入/);
   assert.equal(database.database.prepare("SELECT count(*) AS count FROM source_revisions WHERE event_id=? AND kind='entries'").get(importEventId).count,4);
   await syncEvent(importEventId);
-  const second=readImport();assert.equal(second.participants.length,24);
+  const second=readImport();assert.equal(second.participants.length,27);
+  assert.ok(second.participants.some(row=>row.club==='Hamilton SC'&&row.skaterIds.length));
+  assert.ok(second.participants.filter(row=>row.name==='Alexis Collins').every(row=>!row.skaterIds.length));
   assert.ok(second.documents.find(document=>document.kind==='entries').entryFiles.every(file=>file.checkedAt&&!file.error));
   const changes=database.database.prepare('SELECT count(*) AS count FROM hsc_changes WHERE event_id=?').get(importEventId).count;assert.ok(changes>0);
   const outbox=database.database.prepare('SELECT count(*) AS count FROM hsc_outbox').get().count;
@@ -574,7 +578,7 @@ globalThis.hscTestAuthSecret='isolated-tests-only-secret-0123456789-abcdef';
 globalThis.hscTestHeaders=new Headers();
 const nativeRequest=new Request('https://hsc-coach-roster.sherrylikeke.chatgpt.site/api/mobile',{headers:{authorization:'Bearer '+signedToken}});
 const sharedDay=new Date(Date.now()+86400000).toISOString().slice(0,10);
-const sharedEvent={...fixture,start:sharedDay,end:sharedDay,id:'SO-SHARED',participants:[{...fixture.participants[0],name:'Same Name',skaterIds:['SK-C']}],blocks:[{...fixture.blocks[0],date:sharedDay,category:'NOVICE MEN SHORT',categoryKey:'NOVICE:MEN',group:null,range:null,sourceUrl:'https://skateontario.org/test/shared.pdf',page:1}],startingOrders:[]};
+const sharedEvent={...fixture,start:sharedDay,end:sharedDay,id:'SO-SHARED',participants:[{...fixture.participants[0],name:'Same Name',club:'Hamilton SC',skaterIds:['SK-C']}],blocks:[{...fixture.blocks[0],date:sharedDay,category:'NOVICE MEN SHORT',categoryKey:'NOVICE:MEN',group:null,range:null,sourceUrl:'https://skateontario.org/test/shared.pdf',page:1}],startingOrders:[]};
 database.database.prepare('INSERT INTO live_events (id,payload,updated_at) VALUES (?,?,?)').run(sharedEvent.id,JSON.stringify(sharedEvent),new Date().toISOString());
 database.database.prepare('INSERT INTO coach_plans (id,skater_id,event_id,meeting_time,note,revision) VALUES (?,?,?,?,?,1)').run('SO-SHARED|SK-C|NOVICE MEN SHORT:0','SK-C','SO-SHARED',sharedDay+'T09:00','Private shared-event note');
 const nativeResponse=await mobileAPI.GET(nativeRequest);

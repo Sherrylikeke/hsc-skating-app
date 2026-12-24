@@ -1,3 +1,4 @@
+import {nationalSchedule} from './national-schedule';
 import {filterEventRoster} from './club-representation';
 import {readOfficialPdfItems} from './official-pdf';
 import {retainOngoingEvents,selectDetailEvents} from './sync-selection';
@@ -132,6 +133,22 @@ async function syncEventBody(id:string){
         for(const doc of linked)if(isEventScoringSource(event,doc.url)&&!discovered.some(d=>d.url===doc.url))discovered.push(doc);
       }catch(error){errors.push('出场资料页面：'+message(error));}
     }
+    // National scoring can publish entries before the event page links to results.
+    const slug=new URL(event.url).pathname.split('/').filter(Boolean).at(-1);
+    if(event.source==='Skate Canada'&&slug&&/^20\d\d-[a-z0-9-]+$/.test(slug)){
+      const url='https://skatingresults.ca/skatecanada/'+slug+'/results';
+      if(!discovered.some(doc=>doc.kind==='start-order'&&doc.url.replace(/\/$/,'')===url)){
+        try{
+          const page=await source(url);
+          const target=resolvedSourceUrl(page,url);
+          if(isEventScoringSource(event,target)&&startingOrderApp(new TextDecoder().decode(page),target)){
+            discovered.push({kind:'start-order',url,label:'Skate Canada entries and starting orders'});
+          }
+        }catch(error){
+          if(!message(error).includes('HTTP 404'))errors.push('全国赛事计分页：'+message(error));
+        }
+      }
+    }
     const documents=discovered.map(document=>({...existing.documents.find(old=>old.url===document.url),...document}));
     for(const document of documents)if(document.kind==='schedule'&&/AWARDS?/i.test(document.label+document.url))delete document.error;
     event={...event,documents,savedInterimEntry:documents.find(isInterimEntry)||savedInterimEntry};
@@ -184,7 +201,10 @@ async function syncEventBody(id:string){
       try{
         const bytes=await source(schedule.url,8_000_000),hash=await hashBytes(bytes),previous=existing.documents.find(document=>document.url===schedule.url);
         if(previous?.hash!==hash||!existing.blocks.length||previous.parserVersion!==SCHEDULE_VERSION||previous.error){
-          const parsed=parseScheduleDocument(await readPdfItems(bytes),schedule.url);
+          const pages=await readPdfItems(bytes);
+          const parsed=event.source==='Skate Canada'&&pages.length===1&&
+            (slug==='2027-canadian-national-skating-championships'||slug==='2027-skate-canada-trophy')
+            ?nationalSchedule(pages[0],schedule.url):parseScheduleDocument(pages,schedule.url);
           if(!parsed.blocks.length)throw new Error(parsed.warnings.join('；')||'赛程表格格式待核对，保留上次有效时间');
           event.blocks=parsed.blocks;if(JSON.stringify(event.blocks)!==JSON.stringify(existing.blocks))changed++;
           schedule.error=parsed.warnings.join('；')||undefined;

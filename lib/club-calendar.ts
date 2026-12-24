@@ -27,14 +27,19 @@ export function parseNotice(value:Partial<Notice>):Notice|null{
   return {id:clean(value.id),kind:value.kind!,title,start,end,time,location,details};
 }
 
+// Club-confirmed participation pending the official individual entry list.
+export function pendingTrophy(event:Pick<ClubEvent,'id'|'start'|'participants'>){
+  return event.id==='SC-2027-skate-canada-trophy'&&event.start==='2027-02-03'&&!event.participants.length;
+}
+
 export function clubAgenda(events:ClubEvent[],skaters:ClubSkater[],notices:Notice[],today:string){
   const roster=new Set(skaters.filter(s=>!s.archived).map(s=>s.id));
-  const competitions=events.filter(event=>
+  const competitions=events.filter(event=>pendingTrophy(event)||
     event.participants.some(row=>row.skaterIds.some(id=>roster.has(id)) ||
       (/synchro/i.test(row.category) && /^hamilton (?:s\s*c|skating club)$/i.test((row.club||'').replace(/\./g,'').trim()))) ||
     event.startingOrders?.some(row=>row.skaterIds.some(id=>roster.has(id)))
   ).map(event=>({
-    id:event.id,kind:'competition' as const,title:event.name,start:event.start,end:event.end||event.start,
+    id:event.id,kind:'competition' as const,pending:pendingTrophy(event),title:event.name,start:event.start,end:event.end||event.start,
     location:event.venue||event.city,time:'',details:''
   }));
   return [...notices,...competitions].filter(item=>item.start && item.end>=today)
