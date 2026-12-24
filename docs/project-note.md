@@ -848,3 +848,7 @@
 ### 2026-12-24 · Home / Club Calendar (Sites V69 published)
 - Home lists ongoing and upcoming events matched to active club skaters via entries or starting orders, plus admin-managed Test Day, Ice Show and other announcements. First three shown, expand for all. Notices persist in hsc_club_notices and expire after the Toronto end date. Official coverage depends on imported matches.
 - Verified both type checks, Site production build, synthetic member/admin rendering, date and roster filters, isolated SQLite writes and permissions. Native deployment succeeded. Signed-in production interaction remains unverified.
+
+### 2026-12-24 · Club Calendar month view (Sites V70 published)
+- List remains the initial view. The browser stores List or Month. Members can browse upcoming dates, return to today and open competitions. Admin adds default to the selected date. Past dates are disabled.
+- Both type checks, Site production build, leap/year boundary checks and isolated Edge interactions passed, including a 320px layout. Signed-in production use remains unverified.

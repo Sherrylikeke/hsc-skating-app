@@ -39,3 +39,21 @@ export function clubAgenda(events:ClubEvent[],skaters:ClubSkater[],notices:Notic
   return [...notices,...competitions].filter(item=>item.start && item.end>=today)
     .sort((a,b)=>a.start.localeCompare(b.start)||a.time.localeCompare(b.time)||a.title.localeCompare(b.title));
 }
+
+export function calendarWeeks(month:string){
+  const first=new Date(month+'-01T00:00:00Z');
+  const offset=first.getUTCDay();
+  const last=new Date(first);
+  last.setUTCMonth(first.getUTCMonth()+1,0);
+  const days=last.getUTCDate();
+  return Array.from({length:Math.ceil((offset+days)/7)*7},(_,index)=>{
+    const number=index-offset+1;
+    return number<1||number>days?'':month+'-'+String(number).padStart(2,'0');
+  });
+}
+
+export function shiftMonth(month:string,step:number){
+  const date=new Date(month+'-01T00:00:00Z');
+  date.setUTCMonth(date.getUTCMonth()+step);
+  return date.toISOString().slice(0,7);
+}
