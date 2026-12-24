@@ -1,3 +1,4 @@
+import {filterEventRoster} from './club-representation';
 import {readOfficialPdfItems} from './official-pdf';
 import {retainOngoingEvents,selectDetailEvents} from './sync-selection';
 import {selectLinkEvents,refreshEventLinks,eventLinkSignature,resolvedSourceUrl,discoverEventDocuments,entryDocumentFor,isInterimEntry} from './event-document-sync';
@@ -81,7 +82,7 @@ async function syncCalendarBody(){
     try{
       const current=new Map([...existing,...incoming.map(event=>[event.id,event] as const)]);
       const targets=await selectHistoryImports(db(),[...current.values()],start,Date.now());
-      const roster=targets.length?await profiles():[];
+      const roster=targets.length?await profiles({forSync:true}):[];
       for(const target of targets){
         try{
           const result=await importHistory(db(),target,roster,new Date().toISOString(),source,readPdfItems);
@@ -100,7 +101,7 @@ async function syncCalendarBody(){
 async function syncEventBody(id:string){
   const stored=await readLiveEvent(id);if(!stored)throw new Error('请先同步官网日历');
   const existing=discardOtherNationalEvents(stored);
-  let roster=await profiles();
+  let roster=await profiles({forSync:true});
   let rosterProfilesAdded=0;
   const matchingRosterHash=await hashBytes(new TextEncoder().encode(JSON.stringify(roster.map(row=>({id:row.id,name:row.name,identityPending:row.identityPending===true})).sort((first,second)=>first.id.localeCompare(second.id)))));
   const now=new Date().toISOString();let event={...existing,detailSuccessAt:existing.detailSuccessAt||(!eventNeedsReview(existing)?existing.detailCheckedAt:undefined),detailCheckedAt:now};const errors:string[]=[];let changed=0;
@@ -154,7 +155,7 @@ async function syncEventBody(id:string){
           event.participants=updated.participants;
           documents.push(entryDoc);
           rosterProfilesAdded+=updated.added;
-          if(updated.refreshRoster)roster=await profiles();
+          if(updated.refreshRoster)roster=await profiles({forSync:true});
           if(JSON.stringify(event.participants)!==JSON.stringify(existing.participants))changed++;
           event.entryStatus='已读取 Team Ontario 官方花滑名单';
         }else event.entryStatus=existing.participants.length?'保留已读取的 Team Ontario 名单':'等待 Team Ontario 公布花滑名单';
@@ -168,7 +169,7 @@ async function syncEventBody(id:string){
           const reconciled=await reconcileOfficialRoster(db(),roster,event.participants,imported.document,now);
           event.participants=reconciled.participants;
           rosterProfilesAdded=reconciled.added;
-          if(reconciled.refreshRoster)roster=await profiles();
+          if(reconciled.refreshRoster)roster=await profiles({forSync:true});
         }catch(error){errors.push('官方报名档案：'+message(error));}
         if(JSON.stringify(event.participants)!==JSON.stringify(existing.participants))changed++;
         Object.assign(entries,imported.document);errors.push(...imported.errors);
@@ -207,7 +208,7 @@ async function syncEventBody(id:string){
               const reconciled=await reconcileOfficialRoster(db(),roster,external,{...doc,hash,checkedAt:now,error:undefined},now);
               event.participants=reconciled.participants;
               rosterProfilesAdded+=reconciled.added;
-              if(reconciled.refreshRoster)roster=await profiles();
+              if(reconciled.refreshRoster)roster=await profiles({forSync:true});
               if(JSON.stringify(event.participants)!==JSON.stringify(existing.participants))changed++;
               event.entryStatus=national.errors.length?'全国赛事名单部分导入':'已读取全国赛事官方名单';
             }
@@ -230,6 +231,7 @@ async function syncEventBody(id:string){
       }catch(error){doc.error=message(error);errors.push(doc.error);}}
       event.startingOrders=orders;const estimated=orders.filter(order=>order.estimatedFromShort).length;const pending=orderDocs.filter(d=>!d.checkedAt||d.error||(d.parserVersion!==STARTING_DRAW_VERSION&&d.parserVersion!=='starting-api-1')).length;event.startingOrderStatus=`已读取 ${orders.length-estimated} 条官方出场信息`+(estimated?`，另有 ${estimated} 条预计出场信息`:'')+(pending?`，${pending} 份文件待核对`:'');
     }else event.startingOrderStatus=existing.startingOrders?.length?'官网当前未列出出场链接，保留已读取版本':'官网尚未发现 Starting Order 链接';
+    Object.assign(event,filterEventRoster(event,roster));
     event.detailError=errors.join('；')||undefined;if(!eventNeedsReview(event))event.detailSuccessAt=now;await putLiveEvent(event);await putSyncStatus({lastAttempt:now,lastSuccess:errors.length?undefined:now,error:errors.join('；')||null,entries:event.participants.filter(row=>row.skaterIds.length).length,blocks:event.blocks.length});
     const previews=scheduleRows([event],roster);
     const preview=(row:typeof previews[number])=>({name:row.skaterName,category:row.category,date:row.date,start:row.start,end:row.end,rink:row.rink,uncertain:row.uncertain,startNumber:row.startingOrder?.startNumber,estimatedFromShort:row.startingOrder?.estimatedFromShort,warmupGroup:row.startingOrder?.warmupGroup,individualTime:row.startingOrder?.individualTime,estimatedSkateStart:!row.startingOrder?.individualTime?coachTimingEstimate(row,event)?.start:undefined,sourceUrl:row.startingOrder?.sourceUrl});
@@ -248,7 +250,7 @@ export const syncEvent=(id:string)=>withSyncLock(async()=>{
   const event=await readLiveEvent(id);
   const today=todayToronto();
   if(event&&event.end&&event.end<today&&resultHub(event,'')){
-    const resultCheck=await importHistory(db(),event,await profiles(),new Date().toISOString(),source,readPdfItems);
+    const resultCheck=await importHistory(db(),event,await profiles({forSync:true}),new Date().toISOString(),source,readPdfItems);
     await putSyncStatus({lastFinishedAt:new Date().toISOString()});
     return {id,name:event.name,checkedAt:resultCheck.checkedAt,resultCheck,errors:resultCheck.errors};
   }
@@ -256,7 +258,7 @@ export const syncEvent=(id:string)=>withSyncLock(async()=>{
   await putSyncStatus({lastFinishedAt:new Date().toISOString()});
   const updated=event?.start&&event.start<=today?await readLiveEvent(id):null;
   if(!updated||!resultHub(updated,''))return result;
-  const resultCheck=await importHistory(db(),updated,await profiles(),new Date().toISOString(),source,readPdfItems);
+  const resultCheck=await importHistory(db(),updated,await profiles({forSync:true}),new Date().toISOString(),source,readPdfItems);
   await putSyncStatus({lastFinishedAt:new Date().toISOString()});
   return {...result,resultCheck,errors:[...result.errors,...resultCheck.errors]};
 });

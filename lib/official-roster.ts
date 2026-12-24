@@ -1,7 +1,7 @@
 import type {ClubSkater,OfficialDocument,Participant} from './club-types.ts';
 import {normalizeName} from './official-parser.ts';
 
-const representsHamilton=(club:string)=>/^hamilton (?:s\s*c|skating club)$/.test(normalizeName(club).replace(/\./g,'').trim());
+import {representsHamilton,eligibleEntry,memberClubs} from './club-representation.ts';
 
 export async function reconcileOfficialRoster(database:D1Database,roster:ClubSkater[],participants:Participant[],
   document:OfficialDocument,checkedAt:string){
@@ -60,9 +60,9 @@ export async function reconcileOfficialRoster(database:D1Database,roster:ClubSka
   const matched=participants.map(entry=>{
     if(!verifiedSources.has(entry.sourceUrl))return entry;
     if(/(?:\bSYNCHRO\b|SYNCHRONIZED SKATING)/i.test(entry.category))return entry;
-    const skaterIds=[...new Set(entry.name.split(/\s*\/\s*/).flatMap(part=>{
-      const ids=names.get(normalizeName(part))||[];
-      return ids.length===1?ids:[];
+    const skaterIds=[...new Set(memberClubs(entry).flatMap(({name,club})=>{
+      const ids=names.get(name)||[];
+      return ids.length===1&&eligibleEntry(club,ids[0])?ids:[];
     }))];
     if(skaterIds.join('|')===entry.skaterIds.join('|'))return entry;
     const interim=/\binterim\b/i.test(document.label+' '+document.url);

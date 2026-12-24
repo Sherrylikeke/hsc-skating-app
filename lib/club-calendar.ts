@@ -30,7 +30,8 @@ export function parseNotice(value:Partial<Notice>):Notice|null{
 export function clubAgenda(events:ClubEvent[],skaters:ClubSkater[],notices:Notice[],today:string){
   const roster=new Set(skaters.filter(s=>!s.archived).map(s=>s.id));
   const competitions=events.filter(event=>
-    event.participants.some(row=>row.skaterIds.some(id=>roster.has(id))) ||
+    event.participants.some(row=>row.skaterIds.some(id=>roster.has(id)) ||
+      (/synchro/i.test(row.category) && /^hamilton (?:s\s*c|skating club)$/i.test((row.club||'').replace(/\./g,'').trim()))) ||
     event.startingOrders?.some(row=>row.skaterIds.some(id=>roster.has(id)))
   ).map(event=>({
     id:event.id,kind:'competition' as const,title:event.name,start:event.start,end:event.end||event.start,

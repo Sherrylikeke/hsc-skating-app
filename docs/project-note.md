@@ -852,3 +852,7 @@
 ### 2026-12-24 · Club Calendar month view (Sites V70 published)
 - List remains the initial view. The browser stores List or Month. Members can browse upcoming dates, return to today and open competitions. Admin adds default to the selected date. Past dates are disabled.
 - Both type checks, Site production build, leap/year boundary checks and isolated Edge interactions passed, including a 320px layout. Signed-in production use remains unverified.
+
+### 2026-12-24 · Event eligibility
+- Limit personal event links, orders and new result imports to HSC entries and two owner-approved profile exceptions. Hide clear external entries from the active roster using the latest dated competition. Keep stored history. Hamilton synchro teams count for calendar inclusion.
+- Both type checks, isolated roster/calendar checks and history import checks passed. Publication pending with national schedule integration.

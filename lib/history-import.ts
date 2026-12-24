@@ -1,3 +1,4 @@
+import {eligibleEntry,memberClubs} from './club-representation.ts';
 import type {ClubSkater,HistoryEvent,HistoryRecord,LiveEvent} from './club-types.ts';
 import {parseResultPdf} from './competition-results.ts';
 import {categoryCompatible,discoverDocuments,groupOf,normalizeName,plain} from './official-parser.ts';
@@ -72,12 +73,11 @@ export async function resultRecords(event:LiveEvent,roster:ClubSkater[],category
     if(!withdrawn&&(row.status!=='result'||row.rank===null||row.total===null))continue;
     const club=normalizeName(row.club.replace(/(?:,?\s+|,)ON$/i,''));
     const team=row.name.includes(' / ');
-    const skaterIds=[...new Set(row.name.split(/\s*\/\s*/).flatMap(name=>{
-      const candidates=names.get(normalizeName(name));
+    const skaterIds=[...new Set(memberClubs({name:row.name,club}).flatMap(({name,club})=>{
+      const candidates=names.get(name);
       if(candidates?.length!==1)return [];
       const skater=candidates[0];
-      const entered=event.participants.some(entry=>entry.skaterIds.includes(skater.id)&&normalizeName(entry.club)===club);
-      return club&&(entered||club==='hamilton sc'||club==='hamilton skating club'||skater.clubs.some(value=>normalizeName(value)===club))?[skater.id]:[];
+      return eligibleEntry(club,skater.id)?[skater.id]:[];
     }))];
     if(!skaterIds.length)continue;
     const key=[event.id,category,normalizeName(row.name)].join('|');

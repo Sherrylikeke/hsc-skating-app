@@ -14,7 +14,8 @@ export async function GET(request:Request){
     await ensureHistory();const params=new URL(request.url).searchParams;
     if(params.has('skater')){if(!(await profiles({includeArchived:admin})).some(skater=>skater.id===params.get('skater')))return json({error:'Skater not found.'},404);return json({records:await recordsFor({skater:params.get('skater')!})});}
     if(params.has('event'))return json({records:await recordsFor({event:params.get('event')!})});
-    const [allSkaters,events,plans,sync,recent,historyEvents,notices]=await Promise.all([profiles({includeArchived:true}),readLiveEvents(),readPlans(),readSyncStatus(),recentRecords(pinned),historyEventList(),readNotices(todayToronto()).catch(()=>null)]);
+    const live=readLiveEvents();
+    const [allSkaters,events,plans,sync,recent,historyEvents,notices]=await Promise.all([profiles({includeArchived:true,events:live}),live,readPlans(),readSyncStatus(),recentRecords(pinned),historyEventList(),readNotices(todayToronto()).catch(()=>null)]);
     const archivedSkaters=allSkaters.filter(skater=>skater.archived);
     const archivedIds=new Set(archivedSkaters.map(skater=>skater.id));
     const skaters=await profilesWithRegistrationHistory(allSkaters.filter(skater=>!skater.archived),todayToronto());
