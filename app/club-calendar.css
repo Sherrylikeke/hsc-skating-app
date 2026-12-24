@@ -1,0 +1,26 @@
+.hsc-agenda{grid-column:1/-1;min-width:0;background:white;border:1px solid #d6e2ee;border-radius:16px;margin-bottom:24px;overflow:hidden;color:#193957}
+.hsc-agenda header,.hsc-agenda .agenda-row{display:flex;align-items:center;gap:16px;padding:14px 20px;width:100%;box-sizing:border-box}
+.hsc-agenda header{background:#193d64;color:white;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.hsc-agenda h2{font-size:21px;margin:0;color:inherit}
+.hsc-agenda button{background:transparent;border:0;color:#165791;font:inherit;font-weight:600;cursor:pointer;padding:8px;text-align:left}
+.hsc-agenda header button,.hsc-agenda form button:first-child{background:#e1f1ff;border-radius:8px;color:#123d64;font-size:14px;padding:9px 12px}
+.hsc-agenda .agenda-row{border-top:1px solid #e1eaf2;font-size:15px;color:inherit;font-weight:400}
+.hsc-agenda .agenda-highlight{background:#fffaeb;box-shadow:inset 4px 0 #eaa726}
+.hsc-agenda button.agenda-row:hover{background:#edf6ff}
+.hsc-agenda .agenda-date{flex:0 0 116px;font-size:16px;font-weight:700;color:#215587}
+.agenda-body{flex:1;min-width:0;overflow-wrap:anywhere}
+.agenda-body strong,.hsc-agenda small{display:block;white-space:pre-line}
+.hsc-agenda small{color:#506780;font-size:14px;font-weight:400;margin-top:3px}
+.agenda-kind{font-size:12px;color:#246098;font-weight:700}
+.agenda-highlight .agenda-kind{color:#885300}
+.hsc-agenda .agenda-more,.hsc-agenda p{margin:8px 12px}
+.hsc-agenda fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;border:0;padding:16px;margin:0;min-width:0;background:#f2f7fc}
+.hsc-agenda label{font-size:14px;min-width:0}
+.hsc-agenda :is(input,select,textarea){display:block;box-sizing:border-box;width:100%;min-width:0;margin-top:4px;border:1px solid #bacde1;background:white;border-radius:6px;font-size:16px;color:#173755;padding:9px}
+.agenda-wide{grid-column:1/-1}
+@media(max-width:600px){
+  .hsc-agenda .agenda-row{padding:12px;gap:8px;align-items:start}
+  .hsc-agenda .agenda-date{flex-basis:66px;font-size:14px}
+  .hsc-agenda header{padding:12px}
+  .hsc-agenda h2{font-size:18px}
+}

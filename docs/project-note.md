@@ -844,3 +844,7 @@
 - 不记录密钥、会话 Cookie、绕过令牌、私人日志或测试密码。
 - 不用“构建成功”冒充真机/邮件/公开运行通过。
 - 若新会话没有本仓库访问，先请求明确范围的目录授权，不绕过访问限制。
+
+### 2026-12-24 · Home / Club Calendar (Sites V69 published)
+- Home lists ongoing and upcoming events matched to active club skaters via entries or starting orders, plus admin-managed Test Day, Ice Show and other announcements. First three shown, expand for all. Notices persist in hsc_club_notices and expire after the Toronto end date. Official coverage depends on imported matches.
+- Verified both type checks, Site production build, synthetic member/admin rendering, date and roster filters, isolated SQLite writes and permissions. Native deployment succeeded. Signed-in production interaction remains unverified.
