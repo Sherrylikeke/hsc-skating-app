@@ -46,11 +46,11 @@ export function selectStartingOrderDocuments(documents:OfficialDocument[],partic
     (!doc.error||doc.attemptedParserVersion!==STARTING_DRAW_READER_VERSION)));
   const priority=(document:OfficialDocument)=>{
     if(pendingClub.has(document))return 0;
-    return unprocessed(document)||(outdated(document)&&!document.error)?1:2;
+    return document.error&&document.attemptedParserVersion!==STARTING_DRAW_READER_VERSION?1:unprocessed(document)||(outdated(document)&&!document.error)?1:2;
   };
   const oldest=(first:OfficialDocument,second:OfficialDocument)=>(first.attemptedAt||first.checkedAt||'').localeCompare(second.attemptedAt||second.checkedAt||'');
   const previouslyVerified=pendingClub.size?undefined:[...related].filter(doc=>doc.checkedAt&&!doc.error).sort(oldest)[0];
   const selected=draws.filter(doc=>doc!==previouslyVerified).sort((a,b)=>priority(a)-priority(b)||oldest(a,b));
-  const limit=Math.max(4,Math.min(12,pendingClub.size));
+  const limit=Math.max(4,Math.min(12,pendingClub.size+draws.filter(d=>d.error&&d.attemptedParserVersion!==STARTING_DRAW_READER_VERSION).length));
   return previouslyVerified?[previouslyVerified,...selected.slice(0,limit-1)]:selected.slice(0,limit);
 }

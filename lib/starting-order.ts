@@ -64,9 +64,15 @@ export function parseStartingOrderPdf(pages:PdfItem[][],url:string,roster:Roster
     const splitHeading=segment&&items.find(i=>i.y>segment.y&&i.y-segment.y<35&&categoryKey(i.str));
     const heading=items.find(i=>categoryKey(i.str)&&programOf(numberHeader?i.str.replace(/^Free Skating\s+-\s+/i,''):i.str))??
       (!numberHeader?items.find(i=>categoryKey(i.str)&&scheduledProgram(i.str)):undefined);
+    // Position-based exports split level and program across adjacent text runs.
+    const title=items.find(i=>/^starting order$/i.test(i.str.trim())&&i.y>nameHeader.y+3);
+    const band=title&&items.filter(i=>i.y>title.y+3&&i.y<title.y+40&&i.str.trim()).sort((a,b)=>a.x-b.x)
+      .map(i=>i.str).join(' ').replace(/\s+/g,' ').trim().replace(/^SPECIAL_O\b/i,'Special Olympics');
+    const extra=band&&/^(?:STAR\s*\d+|Special Olympics|Creative Improv|Showcase)\b/i.test(band)&&
+      /\b(?:FreeSkate|Pattern Dance|Elements|Showcase|Creative Improv)\b/i.test(band)?band:'';
     const nextCategory=segment&&splitHeading
       ? splitHeading.str.trim().replace(/^(?:Free Skating|Singles)\s+-\s+/i,'')+' '+segment.str.trim()
-      : heading?.str.trim()||category;
+      : heading?.str.trim()||extra||category;
     if(nextCategory!==category)warmup=null;category=nextCategory;if(!category)return;
     const lines:DrawLine[]=[],layout:LayoutEntry[]=[];let explicitWarmup=!!warmHeader;
     for(const i of items.filter(i=>i.str.trim()&&i.y<nameHeader.y-3&&i.y>35).sort((a,b)=>b.y-a.y)){let line=lines.find(l=>Math.abs(l.y-i.y)<2);if(!line){line={y:i.y,items:[]};lines.push(line);}line.items.push(i);}

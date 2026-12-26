@@ -24,7 +24,7 @@ export function parseEntryPdf(pages:PdfItem[][],sourceUrl:string,roster:Array<{i
     for(const line of lines){
       const cell=(left:number,right:number)=>line.items.filter(item=>item.x>=left&&item.x<right).sort((first,second)=>first.x-second.x).map(item=>item.str).join(' ').replace(/\s+/g,' ').trim();
       const name=cell(header.x-6,club.x-8),clubName=cell(club.x-8,section.x-8),sectionName=cell(section.x-8,Infinity);
-      if(!name||!clubName||!/^\p{L}{2,4}$/u.test(sectionName))throw new Error(`报名 PDF 第 ${page+1} 页存在无法可靠分列的报名行`);
+      if(!name||!clubName||sectionName!==''&&!/^\p{L}{2,4}$/u.test(sectionName))throw new Error(`报名 PDF 第 ${page+1} 页存在无法可靠分列的报名行`);
       const skaterIds=name.split(/\s*\/\s*/).flatMap(part=>{const matches=names.get(normalizeName(part))||[];return matches.length===1?matches:[];});
       rows.push({id:`${category}|${name}`,name,category,club:clubName,section:sectionName,skaterIds:[...new Set(skaterIds)],matchStatus:skaterIds.length?'官方名单同名匹配，身份待核对':'其他参赛者',sourceUrl});
     }

@@ -30,7 +30,8 @@ export async function importEntries(document:OfficialDocument,previous:Participa
   const files=discovered.map(file=>({...old.get(file.url),...file,removedFromDirectory:undefined}));
   const current=new Set(files.map(file=>file.url));
   const removed=(state.entryFiles||[]).filter(file=>!current.has(file.url)&&(file.checkedAt||file.hash||previous.some(row=>row.sourceUrl===file.url))).map(file=>({...file,removedFromDirectory:true as const,error:'官网目录不再列出此文件，保留旧资料待核对'}));
-  const selected=[...files].sort((first,second)=>(first.attemptedAt||first.checkedAt||'').localeCompare(second.attemptedAt||second.checkedAt||'')).slice(0,options.registered?12:batchSize);
+  const priority=(f:typeof files[number])=>!f.attemptedAt&&!f.checkedAt?0:f.error&&Date.parse(now)-Date.parse(f.attemptedAt||now)>30*60000?1:2;
+  const selected=[...files].sort((first,second)=>priority(first)-priority(second)||(first.attemptedAt||first.checkedAt||'').localeCompare(second.attemptedAt||second.checkedAt||'')).slice(0,options.registered?12:batchSize);
   let participants=[...previous];
   for(const file of selected){
     file.attemptedAt=now;

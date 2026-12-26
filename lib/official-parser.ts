@@ -6,7 +6,14 @@ export function plain(value:string){return value.replace(/<script\b[^>]*>[\s\S]*
 export const normalizeName=(name:string)=>plain(name).normalize('NFKC').toLocaleLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,' ').trim();
 const attribute=(text:string,name:string)=>{const m=text.match(new RegExp(`\\b${name}\\s*=\\s*(["'])([\\s\\S]*?)\\1`,'i'));return m?plain(m[2]):'';};
 export function categoryKey(value:string){
-  const text=plain(value).toUpperCase().replace(/PRE[ -]?NOVICE/g,'PRENOVICE').replace(/PRE[ -]?JUVENILE/g,'PREJUVENILE');
+  const text=plain(value).toUpperCase().replace(/ARTISTC/g,'ARTISTIC').replace(/INTRO SOLO DANCE/g,'INTRODUCTORY SOLO DANCE').replace(/PRE[ -]?NOVICE/g,'PRENOVICE').replace(/PRE[ -]?JUVENILE/g,'PREJUVENILE');
+  if(/\bSYNCHRO(?:NIZED)?\b/.test(text)){
+    const level=text.match(/\b(?:STAR\s*\d+|NOVICE|JUNIOR|SENIOR|GOLD|OPEN|ADULT\s+(?:SYS\s+)?I{1,3})\b/)?.[0];
+    if(level)return level.replace(/SYS\s+/,'')+':SYNCHRO';
+  }
+  const other=text.match(/(?:CREATIVE IMPROV|SHOWCASE)\s+(\d+)/);
+  if(other)return other[0]+(/GROUP SHOWCASE|SHOWCASE GROUP/.test(text)?':GROUP':':INDIVIDUAL');
+  if(/^SPECIAL OLYMPICS LEVEL \d+ PAIR/.test(text))return text.match(/^SPECIAL OLYMPICS LEVEL \d+/)![0]+':PAIR';
   const specialFree=text.match(/^(?:SPECIAL OLYMPICS\s+)?(?:(MEN|WOMEN)\s+LEVEL\s+(\d+)\b|LEVEL\s+(\d+)\s+(MEN|WOMEN)\b)/);
   if(specialFree)return `SPECIAL OLYMPICS ${specialFree[2]||specialFree[3]}:${specialFree[1]||specialFree[4]}`;
   const specialDance=text.match(/^(?:SPECIAL OLYMPICS\s+)?(LEVEL\s+\d+|INTRODUCTORY)\s+SOLO\s*DANCE\b/);
@@ -84,8 +91,11 @@ export function parseScheduleDocument(pages:PdfItem[][],sourceUrl:string):{block
   const pauses:Array<{date:string;rink:string;start:string;end:string}>=[];
   const years=new Set(pages.flat().flatMap(item=>item.str.match(/\b20\d{2}\b/g)||[]));
   const documentYear=years.size===1?[...years][0]:undefined;
-  for(const [page,items] of pages.entries()){
+  for(const [page,pageItems] of pages.entries()){
+    let items=pageItems;
     const anchors=pdfLines(items).map(line=>({y:line.y,text:line.items.map(item=>item.str).join(' ').replace(/\bThusday(?=,?\s)/gi,'Thursday')})).filter(line=>/\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),?\s+/i.test(line.text)).map(line=>({y:line.y,date:dateOnLine(line.text,documentYear)}));
+    const continuation=page>0&&pages[0].some(i=>/Provincial Series #8 - Lake Superior/i.test(i.str))&&items.some(i=>i.str.trim()==='GOODNIGHT!')&&items.some(i=>i.str==='8:45 PM'&&i.y>700);
+    if(continuation){const prior=blocks.at(-1);if(prior?.end==='20:45'){anchors.unshift({date:prior.date,y:775});items=[...items,{str:'START',x:73,y:745},{str:'END',x:156,y:745}];}}
     const starts=items.filter(item=>item.str.trim()==='START').sort((first,second)=>second.y-first.y||first.x-second.x);
     if(!starts.length){warnings.add('第 '+(page+1)+' 页缺少可确认的 START/END 赛程表头');continue;}
     for(const header of starts){
@@ -94,17 +104,41 @@ export function parseScheduleDocument(pages:PdfItem[][],sourceUrl:string):{block
       const neighbors=starts.filter(item=>Math.abs(item.y-header.y)<3).sort((first,second)=>first.x-second.x),index=neighbors.indexOf(header);
       const left=header.x-25,right=neighbors[index+1]?neighbors[index+1].x-25:Infinity;
       const endHeader=items.find(item=>item.str.trim()==='END'&&Math.abs(item.y-header.y)<3&&item.x>header.x&&item.x<right);
-      const rink=items.filter(item=>Math.abs(item.y-header.y)<3&&item.x>header.x+40&&item.x<right&&/\b(?:RINK|PAD)\b/i.test(item.str)).map(item=>item.str).join(' ');
+      const lake=pages[0].some(i=>/Provincial Series #8 - Lake Superior/i.test(i.str))&& (starts.length===1||continuation);
+      const rink=items.filter(item=>Math.abs(item.y-header.y)<3&&item.x>header.x+40&&item.x<right&&/\b(?:RINK|PAD)\b/i.test(item.str)).map(item=>item.str).join(' ')||(lake?'TBC':'');
+      if(!endHeader&&items.some(i=>/SYNCHRO SERIES/i.test(i.str))&&items.some(i=>i.str.trim()==='# OF TEAMS'&&Math.abs(i.y-header.y)<3)){
+        const venue=items.find(i=>/Community Cent(?:er|re)/i.test(i.str))?.str;
+        const bottom=anchors.find(anchor=>anchor.y<header.y-3)?.y??0;
+        const lines=pdfLines(items.filter(i=>i.y<header.y-3&&i.y>bottom+3));
+        const rows=lines.map(line=>line.items.sort((a,b)=>a.x-b.x).map(i=>i.str.trim()).filter(Boolean));
+        if(!venue||!/^END OF (DAY|COMPETITION)/i.test(rows.at(-1)?.[1]||'')){warnings.add('同步滑赛程缺少场地或结束标记');continue;}
+        for(let i=0;i<rows.length-1;i++){
+          const [clock,label,count]=rows[i],start=time24(clock),end=time24(rows[i+1][0]);
+          const category='Synchro '+label,key=categoryKey(category);
+          if(!start||!end||start>=end||!key||!/^\d+$/.test(count)){warnings.add('同步滑组别时段待核对');continue;}
+          blocks.push({id:[date,venue,start,category].join('|'),category,categoryKey:key,date,rink:venue,start,end,estimatedEnd:true,
+            group:groupOf(category),range:null,activity:'competition',sourceUrl,page:page+1});
+        }
+        continue;
+      }
       if(!endHeader||!rink){warnings.add('第 '+(page+1)+' 页有未明确标注 END 或冰场的表格，暂不导入');continue;}
       const lowerDate=anchors.find(anchor=>anchor.y<header.y-3)?.y??0;
       const lowerHeader=starts.find(item=>item.y<header.y-3)?.y??0;
       const bottom=Math.max(lowerDate,lowerHeader);
       const content=items.filter(item=>item.y<header.y-3&&item.y>bottom+3&&item.x>=left&&item.x<right);
       let shared:ScheduleBlock|undefined;
-      for(const line of pdfLines(content)){
+      const table=pdfLines(content,2);
+      const merged=pages[0].some(i=>/SERIES #9 Whitby|Series #10 - Milton Winter Skate/i.test(i.str));
+      for(const [idx,line] of table.entries()){
         const text=line.items.sort((first,second)=>first.x-second.x).map(item=>item.str).join(' ').replace(/\s+/g,' ').trim();
         const match=text.match(/^(\d{1,2}:\d{2}\s*[AP]M)\s+(\d{1,2}:\d{2}\s*[AP]M)\s+(.+)$/i);
         if(!match){
+          if(shared&&(merged||lake)&&categoryKey(text)&&line.items.every(i=>i.x>endHeader.x+20)){
+            const next=table.slice(idx+1).find(l=>l.items.some(i=>time24(i.str.trim())));
+            if(next&&next.items.some(i=>(i.x<endHeader.x-15||/shared warm[ -]?up/i.test(shared!.category))&&time24(i.str.trim())===shared!.end)){
+              blocks.push({...shared,id:[date,rink,shared.start,text].join('|'),category:text,categoryKey:categoryKey(text),group:groupOf(text)});continue;
+            }
+          }
           if(shared&&/^STAR\s*[1-4]\b/i.test(text)&&categoryKey(text)===shared.categoryKey&&/shared warm[ -]?up/i.test(shared.category)&&text!==shared.category){blocks.push({...shared,id:date+'|'+rink+'|'+shared.start+'|'+text,category:text,group:groupOf(text)});continue;}
           shared=undefined;if(categoryKey(text))warnings.add('第 '+(page+1)+' 页有未明确列出完整起止时间的类别，暂不导入');continue;
         }
@@ -120,7 +154,7 @@ export function parseScheduleDocument(pages:PdfItem[][],sourceUrl:string):{block
         const start=time24(match[1]),end=time24(match[2]);if(!start||!end||start>=end){warnings.add('第 '+(page+1)+' 页有无效或倒序时间，暂不导入');continue;}
         const range=category.match(numberedBand);
         const block:ScheduleBlock={id:date+'|'+rink+'|'+start+'|'+category,date,start,end,rink,category,categoryKey:key,group:groupOf(category),range:range?[Number(range[1]??range[3]),Number(range[2]??range[4])]:null,activity:/PRACTICE/i.test(category)?'practice':'competition',page:page+1,sourceUrl};
-        blocks.push(block);if(/shared warm[ -]?up/i.test(category))shared=block;
+        blocks.push(block);if(merged||lake||/shared warm[ -]?up/i.test(category))shared=block;
       }
     }
   }
@@ -202,7 +236,7 @@ export function scheduleRows(events:Array<Pick<LiveEvent,'id'|'name'|'url'|'time
         }
         const startingOrder=competition?order:undefined;
         const entryDetails=categoryDetails(entry.category),blockDetails=categoryDetails(block.category);
-        const uncertain=(block.group!==null&&!(nationalFree&&order?.warmupGroup)&&group===null&&(!order||groupOf(order.category)!==block.group))||
+        const uncertain=!!block.estimatedEnd||(block.group!==null&&!(nationalFree&&order?.warmupGroup)&&group===null&&(!order||groupOf(order.category)!==block.group))||
           (block.range!==null&&!order)||!!(blockDetails.ages.length&&!entryDetails.ages.length)||!!(blockDetails.bands?.length&&!entryDetails.bands?.length)||
           !!(!order&&entryDetails.adultLevel&&matching.filter(candidate=>candidate.activity===block.activity).length>1);
         const rowId=`${event.id}|${id}|${block.id}`;

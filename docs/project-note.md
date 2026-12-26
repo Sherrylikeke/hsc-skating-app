@@ -863,3 +863,5 @@
 - Both type checks and Site build passed. Checked public scoring data, the two PDF layouts and group selection. The isolated Site suite passed 23/23 using Git PDF fixtures and updated eligibility scenarios in scripts/check-members.mjs. Test-only revisions are in GitHub.
 
 - 2026-12-26 16:27 Toronto · 已启用整点 HSC 失败提醒和每小时 20 分只读漏跑巡检。新增 168 轮回读记录及测试，双树 tsc 通过。线上 V71，待修复赛事和成绩后统一部署、回填验证。
+
+- 2026-12-26 16:34 Toronto · 真实 272 份报名及顺序文件复测均读取非空，四场赛程解析 23/70/85/81 块，Port Carling 仅开始时间为官方，标注结束估计。5 项专项测试通过。待成绩源接入及统一发布回填。
