@@ -16,7 +16,7 @@ import {todayToronto,ENTRY_PDF_VERSION,STARTING_DRAW_READER_VERSION,STARTING_DRA
 import type {LiveEvent} from './club-types';
 import {drainOutbox} from './member-messages';
 import {eventNeedsReview} from './club-response';
-import {historyImportStatus,importHistory,resultHub,selectHistoryImports} from './history-import';
+import {historyImportStatus,importHistory,selectHistoryImports} from './history-import';
 import {reconcileOfficialRoster} from './official-roster';
 import {canadaWinterGames,discardOtherNationalEvents,isEventScoringSource,mergeNationalEvents,skateCanadaCalendar,skateCanadaEvents,teamOntarioAnnouncement,teamOntarioEntries} from './national-events';
 const allowedHosts=new Set(['skateontario.org','www.skateontario.org','dstools.ca','www.dstools.ca','skatingresults.ca','www.skatingresults.ca',
@@ -87,7 +87,7 @@ async function syncCalendarBody(){
       const roster=targets.length?await profiles({forSync:true}):[];
       for(const target of targets){
         try{
-          const result=await importHistory(db(),target,roster,new Date().toISOString(),source,readPdfItems);
+          const result=await importHistory(db(),await readLiveEvent(target.id)??target,roster,new Date().toISOString(),source,readPdfItems);
           resultChecks.push(result);
           errors.push(...result.errors.map(error=>target.id+' 成绩：'+error));
         }catch(error){errors.push(target.id+' 成绩：'+message(error));}
@@ -272,7 +272,7 @@ export const syncCalendar=()=>withSyncLock(syncCalendarBody);
 export const syncEvent=(id:string)=>withSyncLock(async()=>{
   const event=await readLiveEvent(id);
   const today=todayToronto();
-  if(event&&event.end&&event.end<today&&resultHub(event,'')){
+  if(event&&event.end&&event.end<today){
     const resultCheck=await importHistory(db(),event,await profiles({forSync:true}),new Date().toISOString(),source,readPdfItems);
     await putSyncStatus({lastFinishedAt:new Date().toISOString()});
     return {id,name:event.name,checkedAt:resultCheck.checkedAt,resultCheck,errors:resultCheck.errors};
@@ -280,7 +280,7 @@ export const syncEvent=(id:string)=>withSyncLock(async()=>{
   const result=await syncEventBody(id);
   await putSyncStatus({lastFinishedAt:new Date().toISOString()});
   const updated=event?.start&&event.start<=today?await readLiveEvent(id):null;
-  if(!updated||!resultHub(updated,''))return result;
+  if(!updated)return result;
   const resultCheck=await importHistory(db(),updated,await profiles({forSync:true}),new Date().toISOString(),source,readPdfItems);
   await putSyncStatus({lastFinishedAt:new Date().toISOString()});
   return {...result,resultCheck,errors:[...result.errors,...resultCheck.errors]};

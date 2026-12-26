@@ -22,7 +22,7 @@ export function startingOrderApp(html:string,url:string){
 }
 export function startingCategory(category:ApiCategory){
   let label=category.categoryDescription||category.categoryGivenName||category.skatingcategorydefinitions?.name||'';
-  if(category.disciplineName==='Singles'&&!categoryKey(label)){
+  if((category.disciplineName==='Singles'||category.disciplineName==='Free Skating')&&!categoryKey(label)){
     const divisions=new Set(category.categoryLabels?.map(item=>item.categoryLabelDefinition?.categoryLabelDefinitionName).filter(name=>name==='Men'||name==='Women'));
     if(divisions.size===1)label+=' '+[...divisions][0];
   }
