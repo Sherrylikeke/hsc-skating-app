@@ -114,7 +114,7 @@ export async function selectHistoryImports(database:D1Database,events:LiveEvent[
     return !state||now-Date.parse(state.checkedAt)>=interval*60_000;
   }).sort((a,b)=>(states.get(a.id)?.checkedAt||'').localeCompare(states.get(b.id)?.checkedAt||'')
     ||b.end.localeCompare(a.end)||a.id.localeCompare(b.id));
-  const inProgress=ready.filter(event=>onCompetitionDay(event,today)).slice(0,2);
+  const inProgress=ready.filter(event=>onCompetitionDay(event,today)).sort((a,b)=>Number(b.participants.some(p=>p.skaterIds.length))-Number(a.participants.some(p=>p.skaterIds.length))).slice(0,4);
   const finished=ready.filter(event=>!onCompetitionDay(event,today)).sort((a,b)=>Number(b.participants.some(p=>p.skaterIds.length))-Number(a.participants.some(p=>p.skaterIds.length))).slice(0,2);
   return [...inProgress,...finished];
 }
