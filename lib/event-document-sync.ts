@@ -52,7 +52,9 @@ export async function refreshEventLinks(event:LiveEvent,now:string,readPage:(url
     const pageUrls=new Set(pageDocuments.map(doc=>doc.url));
     const cached=event.documents.filter(doc=>doc.kind==='start-order'&&doc.sourceDirectoryUrl&&directories.has(doc.sourceDirectoryUrl)&&!pageUrls.has(doc.url));
     const expanded=new Set(cached.map(doc=>doc.sourceDirectoryUrl));
-    const documents=[...pageDocuments.filter(doc=>doc.kind!=='start-order'||!expanded.has(doc.url)),...cached];
+    // Retain a verified results portal discovered directly from the national event slug.
+    const national=event.source==='Skate Canada'?event.documents.filter(doc=>doc.parserVersion==='starting-api-1'&&doc.checkedAt&&!pageUrls.has(doc.url)&&isEventScoringSource(event,doc.url)):[];
+    const documents=[...pageDocuments.filter(doc=>doc.kind!=='start-order'||!expanded.has(doc.url)),...cached,...national];
     const scheduleStatus=!event.blocks.length&&documents.some(document=>document.kind==='schedule')?'已发现官网赛程链接，文件内容等待核对':event.scheduleStatus;
     return {...event,documents,savedInterimEntry,scheduleStatus,linksAttemptedAt:now,linksCheckedAt:now,linksError:undefined};
   }catch(error){

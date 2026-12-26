@@ -70,6 +70,12 @@ export function parseInterimEntryPdf(pages:PdfItem[][],sourceUrl:string,roster:A
         columns=cells.map(item=>item.x);
       }
       const values=columns.map(x=>cells.filter(item=>Math.abs(item.x-x)<4).map(item=>item.str).join(' ').trim());
+      // Two columns may be one PDF text run for a long surname. Split only at a
+      // club also printed independently at the verified club column.
+      if(values[0]&&values[1]&&!values[2]&&cells.length===2){
+        const clubs=new Set(pages.flat().filter(i=>Math.abs(i.x-columns![2])<4&&/(?:FSC|SC|Skating Club)$/i.test(i.str.trim())&&values[1].endsWith(' '+i.str.trim())).map(i=>i.str.trim()));
+        if(clubs.size===1){values[2]=[...clubs][0];values[1]=values[1].slice(0,-values[2].length).trim();}
+      }
       const team=/\bSYNCHRO\b/i.test(category)&&!values[1]&&Boolean(values[0]&&values[2]);
       if(cells.some(item=>!columns!.some(x=>Math.abs(item.x-x)<4))||(!team&&values.some(value=>!value))||values.length!==3)throw Error(`临时名单第 ${page+1} 页存在无法可靠分列的报名行`);
       const firstNames=values[0].split(/\s*\/\s*/),lastNames=values[1].split(/\s*\/\s*/);

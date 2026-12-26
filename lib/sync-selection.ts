@@ -51,3 +51,16 @@ export function selectDetailEvents<T extends Event>(events:T[],today:string,now?
   const fixed=available.slice(0,2),others=available.slice(2).sort((a,b)=>Number(due(b))-Number(due(a))||oldest(a,b));
   return select([...fixed,...others]);
 }
+
+/** Preserve the existing rotation while reserving work for club competitions.
+ * Re-check unchanged URLs, since organizers often replace files in place. */
+export function hourlyDetails<T extends Event>(events:T[],today:string,now:number){
+  const primary=selectDetailEvents(events,today,now);
+  const cutoff=new Date(today+'T12:00:00Z');
+  cutoff.setUTCDate(cutoff.getUTCDate()+45);
+  const watched=events.filter(e=>(e.end||e.start)>=today&&e.start<=cutoff.toISOString().slice(0,10)&&
+    e.participants?.some(p=>p.skaterIds.length)&&(!e.detailCheckedAt||now-Date.parse(e.detailCheckedAt)>40*60_000))
+    .sort((a,b)=>Number(b.start<=today)-Number(a.start<=today)||
+      (a.detailCheckedAt||'').localeCompare(b.detailCheckedAt||'')||a.start.localeCompare(b.start));
+  return [...new Set([...primary,...watched])].slice(0,8);
+}

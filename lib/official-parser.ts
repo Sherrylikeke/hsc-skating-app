@@ -6,7 +6,7 @@ export function plain(value:string){return value.replace(/<script\b[^>]*>[\s\S]*
 export const normalizeName=(name:string)=>plain(name).normalize('NFKC').toLocaleLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,' ').trim();
 const attribute=(text:string,name:string)=>{const m=text.match(new RegExp(`\\b${name}\\s*=\\s*(["'])([\\s\\S]*?)\\1`,'i'));return m?plain(m[2]):'';};
 export function categoryKey(value:string){
-  const text=plain(value).toUpperCase().replace(/ARTISTC/g,'ARTISTIC').replace(/INTRO SOLO DANCE/g,'INTRODUCTORY SOLO DANCE').replace(/PRE[ -]?NOVICE/g,'PRENOVICE').replace(/PRE[ -]?JUVENILE/g,'PREJUVENILE');
+  const text=plain(value).toUpperCase().replace(/^SPECIAL O(?:LYMPICS)?\s+(?:-\s*)?/,'SPECIAL OLYMPICS ').replace(/ARTISTC/g,'ARTISTIC').replace(/INTRO SOLO DANCE/g,'INTRODUCTORY SOLO DANCE').replace(/PRE[ -]?NOVICE/g,'PRENOVICE').replace(/PRE[ -]?JUVENILE/g,'PREJUVENILE');
   if(/\bSYNCHRO(?:NIZED)?\b/.test(text)){
     const level=text.match(/\b(?:STAR\s*\d+|NOVICE|JUNIOR|SENIOR|GOLD|OPEN|ADULT\s+(?:SYS\s+)?I{1,3})\b/)?.[0];
     if(level)return level.replace(/SYS\s+/,'')+':SYNCHRO';
@@ -104,8 +104,9 @@ export function parseScheduleDocument(pages:PdfItem[][],sourceUrl:string):{block
       const neighbors=starts.filter(item=>Math.abs(item.y-header.y)<3).sort((first,second)=>first.x-second.x),index=neighbors.indexOf(header);
       const left=header.x-25,right=neighbors[index+1]?neighbors[index+1].x-25:Infinity;
       const endHeader=items.find(item=>item.str.trim()==='END'&&Math.abs(item.y-header.y)<3&&item.x>header.x&&item.x<right);
+      const kap=pages[0].some(i=>/Series #12 - Kapuskasing/i.test(i.str));
       const lake=pages[0].some(i=>/Provincial Series #8 - Lake Superior/i.test(i.str))&& (starts.length===1||continuation);
-      const rink=items.filter(item=>Math.abs(item.y-header.y)<3&&item.x>header.x+40&&item.x<right&&/\b(?:RINK|PAD)\b/i.test(item.str)).map(item=>item.str).join(' ')||(lake?'TBC':'');
+      const rink=items.filter(item=>Math.abs(item.y-header.y)<3&&item.x>header.x+40&&item.x<right&&/\b(?:RINK|PAD)\b/i.test(item.str)).map(item=>item.str).join(' ')||(kap?'Kapuskasing Sports Palace':lake?'TBC':'');
       if(!endHeader&&items.some(i=>/SYNCHRO SERIES/i.test(i.str))&&items.some(i=>i.str.trim()==='# OF TEAMS'&&Math.abs(i.y-header.y)<3)){
         const venue=items.find(i=>/Community Cent(?:er|re)/i.test(i.str))?.str;
         const bottom=anchors.find(anchor=>anchor.y<header.y-3)?.y??0;
@@ -127,15 +128,32 @@ export function parseScheduleDocument(pages:PdfItem[][],sourceUrl:string):{block
       const bottom=Math.max(lowerDate,lowerHeader);
       const content=items.filter(item=>item.y<header.y-3&&item.y>bottom+3&&item.x>=left&&item.x<right);
       let shared:ScheduleBlock|undefined;
-      const table=pdfLines(content,2);
-      const merged=pages[0].some(i=>/SERIES #9 Whitby|Series #10 - Milton Winter Skate/i.test(i.str));
+      const halves=kap?items.filter(i=>Math.abs(i.y-header.y)<3&&/^(?:ZAMBONI|OTHER|LOBBY) END$/i.test(i.str.trim())).sort((a,b)=>a.x-b.x):[];
+      const lines=pdfLines(content,2);
+      // A pair of stacked categories can straddle a single centred START/END pair.
+      if(pages[0].some(i=>/EGANVILLE & ARNPRIOR/i.test(i.str)))for(let j=1;j<lines.length-1;j++){
+        const mid=lines[j],a=lines[j-1],b=lines[j+1];
+        if(mid.items.length!==2||!mid.items.every(i=>time24(i.str.trim()))||Math.abs(a.y+b.y-2*mid.y)>2||a.y-b.y>18)continue;
+        if(![a,b].every(l=>l.items.length===1&&l.items[0].x>endHeader.x+20&&categoryKey(l.items[0].str)))continue;
+        a.items.unshift(...mid.items);b.items.unshift(...mid.items);lines.splice(j,1);
+      }
+      const table=lines.flatMap(line=>{
+        const sorted=line.items.sort((a,b)=>a.x-b.x);
+        const clocks=sorted.filter(i=>time24(i.str.trim()));
+        if(halves.length===2&&clocks.length===4){
+          return [{...line,items:sorted.filter(i=>i.x<clocks[2].x),side:halves[0].str},
+            {...line,items:sorted.filter(i=>i.x>=clocks[2].x),side:halves[1].str}];
+        }
+        return [{...line,side:''}];
+      });
+      const merged=pages[0].some(i=>/SERIES #9 Whitby|Series #10 - Milton Winter Skate|Series #11 - Lasalle|Series #12 - Kapuskasing|EGANVILLE & ARNPRIOR|STAR 1-4 (?:MUSKOKA|KITCHENER-WATERLOO)/i.test(i.str));
       for(const [idx,line] of table.entries()){
         const text=line.items.sort((first,second)=>first.x-second.x).map(item=>item.str).join(' ').replace(/\s+/g,' ').trim();
         const match=text.match(/^(\d{1,2}:\d{2}\s*[AP]M)\s+(\d{1,2}:\d{2}\s*[AP]M)\s+(.+)$/i);
         if(!match){
           if(shared&&(merged||lake)&&categoryKey(text)&&line.items.every(i=>i.x>endHeader.x+20)){
             const next=table.slice(idx+1).find(l=>l.items.some(i=>time24(i.str.trim())));
-            if(next&&next.items.some(i=>(i.x<endHeader.x-15||/shared warm[ -]?up/i.test(shared!.category))&&time24(i.str.trim())===shared!.end)){
+            if((kap&&!next&&/SHARED WARM-UP/i.test(shared.category))||next&&next.items.some(i=>(i.x<endHeader.x-15||/shared warm[ -]?up/i.test(shared!.category))&&time24(i.str.trim())===shared!.end)){
               blocks.push({...shared,id:[date,rink,shared.start,text].join('|'),category:text,categoryKey:categoryKey(text),group:groupOf(text)});continue;
             }
           }
@@ -153,7 +171,8 @@ export function parseScheduleDocument(pages:PdfItem[][],sourceUrl:string):{block
         if(!key){warnings.add('第 '+(page+1)+' 页有尚未支持的类别，暂不导入');continue;}
         const start=time24(match[1]),end=time24(match[2]);if(!start||!end||start>=end){warnings.add('第 '+(page+1)+' 页有无效或倒序时间，暂不导入');continue;}
         const range=category.match(numberedBand);
-        const block:ScheduleBlock={id:date+'|'+rink+'|'+start+'|'+category,date,start,end,rink,category,categoryKey:key,group:groupOf(category),range:range?[Number(range[1]??range[3]),Number(range[2]??range[4])]:null,activity:/PRACTICE/i.test(category)?'practice':'competition',page:page+1,sourceUrl};
+        const surface=line.side?rink+' · '+line.side:rink;
+        const block:ScheduleBlock={id:date+'|'+surface+'|'+start+'|'+category,date,start,end,rink:surface,category,categoryKey:key,group:groupOf(category),range:range?[Number(range[1]??range[3]),Number(range[2]??range[4])]:null,activity:/PRACTICE/i.test(category)?'practice':'competition',page:page+1,sourceUrl};
         blocks.push(block);if(merged||lake||/shared warm[ -]?up/i.test(category))shared=block;
       }
     }
