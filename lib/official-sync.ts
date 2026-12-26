@@ -1,3 +1,4 @@
+import {recentRuns,recordRun,verifyRun} from './sync-receipt';
 import {nationalSchedule} from './national-schedule';
 import {filterEventRoster} from './club-representation';
 import {readOfficialPdfItems} from './official-pdf';
@@ -41,7 +42,7 @@ const readPdfItems=readOfficialPdfItems;
 function entryProgress(event:LiveEvent){const files=event.documents.flatMap(document=>(document.entryFiles||[]).filter(file=>!file.removedFromDirectory).map(file=>({file,rosterHash:document.matchingRosterHash})));const verified=files.filter(({file,rosterHash})=>file.checkedAt&&!file.error&&file.parserVersion===ENTRY_PDF_VERSION&&file.matchingRosterHash===rosterHash).length;return {total:files.length,verified,pending:files.length-verified};}
 function startingOrderProgress(event:LiveEvent){const documents=event.documents.filter(document=>document.kind==='start-order');const verified=documents.filter(document=>document.checkedAt&&!document.error&&(document.parserVersion===STARTING_DRAW_VERSION||document.parserVersion==='starting-api-1')).length;return {total:documents.length,verified,pending:documents.length-verified};}
 async function syncCalendarBody(){
-  const now=new Date().toISOString();await putSyncStatus({lastAttempt:now,error:null});
+  const now=new Date().toISOString();await recordRun(db(),{started:now,outcome:'running'});await putSyncStatus({lastAttempt:now,error:null});
   try{
     const start=todayToronto();const endDate=new Date(start+'T12:00:00Z');endDate.setUTCDate(endDate.getUTCDate()+183);const end=endDate.toISOString().slice(0,10);
     let url=`https://skateontario.org/wp-json/tribe/events/v1/events?start_date=${start}&end_date=${end}&per_page=50`;const gathered:Record<string,unknown>[]=[];
@@ -73,7 +74,7 @@ async function syncCalendarBody(){
     }
     for(const event of incoming)await putLiveEvent(event);
     errors.push(...linkChecks.filter(check=>check.error).map(check=>check.id+': '+check.error));
-    await putSyncStatus({lastSuccess:errors.length?undefined:now,lastCalendarSuccess:now,events:incoming.length,error:errors.join('；')||null});
+    await putSyncStatus({lastCalendarSuccess:now,events:incoming.length,error:errors.join('；')||null});
     const detailChecks=[];
     for(const target of selectDetailEvents(incoming,start,Date.now())){
       try{const result=await syncEventBody(target.id);detailChecks.push({id:target.id,checkedAt:result.checkedAt,errors:result.errors});errors.push(...result.errors.map(error=>target.id+': '+error));}
@@ -92,12 +93,14 @@ async function syncCalendarBody(){
         }catch(error){errors.push(target.id+' 成绩：'+message(error));}
       }
     }catch(error){errors.push('成绩：'+message(error));}
-    const finished=new Date().toISOString();
+    const receipt=await verifyRun(db(),now,incoming.map(e=>e.id),detailChecks,resultChecks,errors);
+    await recordRun(db(),receipt);
+    const finished=receipt.finished!;
     await putSyncStatus({lastFinishedAt:finished,lastSuccess:errors.length?undefined:finished,error:errors.join('；')||null});
     // The server owns the complete bounded round; callers must not repeat it.
-    return {events:incoming.length,checkedAt:now,source:'https://skateontario.org/events/',linkChecks,detailChecks,
+    return {receipt,events:incoming.length,checkedAt:now,source:'https://skateontario.org/events/',linkChecks,detailChecks,
       resultCheck:resultChecks[0],resultChecks,checkedEvents:detailChecks.length,errors,nextEvents:[]};
-  }catch(error){await putSyncStatus({error:message(error)});throw error;}
+  }catch(error){await recordRun(db(),{started:now,finished:new Date().toISOString(),outcome:'failed',issues:[message(error).slice(0,180)]});await putSyncStatus({error:message(error)});throw error;}
 }
 async function syncEventBody(id:string){
   const stored=await readLiveEvent(id);if(!stored)throw new Error('请先同步官网日历');
@@ -252,13 +255,13 @@ async function syncEventBody(id:string){
       event.startingOrders=orders;const estimated=orders.filter(order=>order.estimatedFromShort).length;const pending=orderDocs.filter(d=>!d.checkedAt||d.error||(d.parserVersion!==STARTING_DRAW_VERSION&&d.parserVersion!=='starting-api-1')).length;event.startingOrderStatus=`已读取 ${orders.length-estimated} 条官方出场信息`+(estimated?`，另有 ${estimated} 条预计出场信息`:'')+(pending?`，${pending} 份文件待核对`:'');
     }else event.startingOrderStatus=existing.startingOrders?.length?'官网当前未列出出场链接，保留已读取版本':'官网尚未发现 Starting Order 链接';
     Object.assign(event,filterEventRoster(event,roster));
-    event.detailError=errors.join('；')||undefined;if(!eventNeedsReview(event))event.detailSuccessAt=now;await putLiveEvent(event);await putSyncStatus({lastAttempt:now,lastSuccess:errors.length?undefined:now,error:errors.join('；')||null,entries:event.participants.filter(row=>row.skaterIds.length).length,blocks:event.blocks.length});
+    event.detailError=errors.join('；')||undefined;if(!eventNeedsReview(event))event.detailSuccessAt=now;await putLiveEvent(event);await putSyncStatus({lastAttempt:now,error:errors.join('；')||null,entries:event.participants.filter(row=>row.skaterIds.length).length,blocks:event.blocks.length});
     const previews=scheduleRows([event],roster);
     const preview=(row:typeof previews[number])=>({name:row.skaterName,category:row.category,date:row.date,start:row.start,end:row.end,rink:row.rink,uncertain:row.uncertain,startNumber:row.startingOrder?.startNumber,estimatedFromShort:row.startingOrder?.estimatedFromShort,warmupGroup:row.startingOrder?.warmupGroup,individualTime:row.startingOrder?.individualTime,estimatedSkateStart:!row.startingOrder?.individualTime?coachTimingEstimate(row,event)?.start:undefined,sourceUrl:row.startingOrder?.sourceUrl});
     return {id:event.id,name:event.name,changed,rosterProfilesAdded,registrationPreview:event.registrations,participants:event.participants.length,matchedSkaters:new Set(event.participants.flatMap(row=>row.skaterIds)).size,blocks:event.blocks.length,entryFiles:entryProgress(event),startingOrderFiles:startingOrderProgress(event),startingOrderStatus:event.startingOrderStatus,entryStatus:event.entryStatus,scheduleStatus:event.scheduleStatus,scheduleSource:schedule?{url:schedule.url,hash:schedule.hash,parserVersion:schedule.parserVersion}:undefined,scheduleBlocksPreview:event.blocks.map(block=>({date:block.date,start:block.start,end:block.end,category:block.category,rink:block.rink})),clubEntriesPreview:event.participants.filter(entry=>entry.skaterIds.length).slice(0,80).map(entry=>({name:entry.name,category:entry.category,skaterIds:entry.skaterIds})),schedulePreview:previews.filter(row=>row.activity==='competition').slice(0,40).map(preview),practicePreview:previews.filter(row=>row.activity==='practice').slice(0,40).map(preview),checkedAt:now,errors};
   }catch(error){event.detailError=message(error);if(event.linksCheckedAt!==now){event.linksAttemptedAt=now;event.linksError=message(error);}event.scheduleRetained=existing.blocks.length>0;await putLiveEvent(event);await putSyncStatus({lastAttempt:now,error:message(error)});throw error;}
 }
-export async function syncStatus(){return {status:await readSyncStatus(),resultChecks:await historyImportStatus(db()),events:(await readLiveEvents()).map(event=>({id:event.id,name:event.name,start:event.start,end:event.end,linksAttemptedAt:event.linksAttemptedAt,linksCheckedAt:event.linksCheckedAt,linksError:event.linksError,documents:event.documents.filter(document=>document.kind==='schedule'||document.kind==='entries'||document.kind==='start-order').map(({kind,url,label})=>({kind,url,label})),detailCheckedAt:event.detailCheckedAt,detailSuccessAt:event.detailSuccessAt,error:event.detailError,matched:event.participants.filter(row=>row.skaterIds.length).length,participants:event.participants.length,blocks:event.blocks.length,entryFiles:entryProgress(event),startingOrderFiles:startingOrderProgress(event),startingOrderStatus:event.startingOrderStatus,entryStatus:event.entryStatus,scheduleStatus:event.scheduleStatus})),scope:'Skate Ontario 官方日历与网页／Announcement报名日期；DSTools HTML 名单；已验证的三列Interim PDF；同源目录内 Name/Club/Section 与总人数可核对的报名 PDF，目录默认每轮四份，已有HSC关联选手的赛事每轮最多十二份；明确日期分区、START/END 与 RINK 表头的赛程 PDF。其他格式或未完成批次保留链接并提示核对。',instructions:'日历每轮已独立轮换最多三场官网链接，并优先检查未来21天最多三场有HSC选手的赛事，不依赖 PDF 导入；lastCalendarSuccess不代表文件导入成功，逐场核对linksCheckedAt、detailSuccessAt及error。每小时仅调用一次sync_hsc_calendar：服务器已完成日历、链接轮换和最多三场文件导入并返回detailChecks/checkedEvents/errors；nextEvents为空时不要额外重复导入。新发布的出场顺序及有HSC选手的待导入出场资料优先，兼顾修订名单、赛程与未完成批次，失败保留旧资料；检查每场detailChecks和errors而非仅HTTP状态（未来183天，最近两场加一场报名资料优先轮换：优先7日内开放或仍开放且类别/时分不完整的赛事，当天已尝试者冷却；最多三场，包含 STAR 1–4）。PDF 名单分批轮转，待处理不等于全量成功。读取失败不删除旧数据。官方时段是组别时间，不推算个人时间；教练集合与备注独立保存。'};}
+export async function syncStatus(){return {runs:(await recentRuns(db())).slice(0,25),status:await readSyncStatus(),resultChecks:await historyImportStatus(db()),events:(await readLiveEvents()).map(event=>({id:event.id,name:event.name,start:event.start,end:event.end,linksAttemptedAt:event.linksAttemptedAt,linksCheckedAt:event.linksCheckedAt,linksError:event.linksError,documents:event.documents.filter(document=>document.kind==='schedule'||document.kind==='entries'||document.kind==='start-order').map(({kind,url,label})=>({kind,url,label})),detailCheckedAt:event.detailCheckedAt,detailSuccessAt:event.detailSuccessAt,error:event.detailError,matched:event.participants.filter(row=>row.skaterIds.length).length,participants:event.participants.length,blocks:event.blocks.length,entryFiles:entryProgress(event),startingOrderFiles:startingOrderProgress(event),startingOrderStatus:event.startingOrderStatus,entryStatus:event.entryStatus,scheduleStatus:event.scheduleStatus})),scope:'Skate Ontario 官方日历与网页／Announcement报名日期；DSTools HTML 名单；已验证的三列Interim PDF；同源目录内 Name/Club/Section 与总人数可核对的报名 PDF，目录默认每轮四份，已有HSC关联选手的赛事每轮最多十二份；明确日期分区、START/END 与 RINK 表头的赛程 PDF。其他格式或未完成批次保留链接并提示核对。',instructions:'日历每轮已独立轮换最多三场官网链接，并优先检查未来21天最多三场有HSC选手的赛事，不依赖 PDF 导入；lastCalendarSuccess不代表文件导入成功，逐场核对linksCheckedAt、detailSuccessAt及error。每小时仅调用一次sync_hsc_calendar：服务器已完成日历、链接轮换和最多三场文件导入并返回detailChecks/checkedEvents/errors；nextEvents为空时不要额外重复导入。新发布的出场顺序及有HSC选手的待导入出场资料优先，兼顾修订名单、赛程与未完成批次，失败保留旧资料；检查每场detailChecks和errors而非仅HTTP状态（未来183天，最近两场加一场报名资料优先轮换：优先7日内开放或仍开放且类别/时分不完整的赛事，当天已尝试者冷却；最多三场，包含 STAR 1–4）。PDF 名单分批轮转，待处理不等于全量成功。读取失败不删除旧数据。官方时段是组别时间，不推算个人时间；教练集合与备注独立保存。'};}
 async function withSyncLock<T>(operation:()=>Promise<T>):Promise<T>{
   const lock=JSON.stringify({token:crypto.randomUUID(),expiresAt:Date.now()+300000});
   const acquired=await db().prepare("INSERT INTO app_meta (key,value) VALUES ('official-source-lock',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE CAST(json_extract(app_meta.value,'$.expiresAt') AS INTEGER) <= ? RETURNING value").bind(lock,Date.now()).first();
