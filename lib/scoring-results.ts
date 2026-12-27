@@ -1,5 +1,6 @@
 import {startingOrderApp,startingCategory} from './starting-order-api.ts';
 import {categoryCompatible,groupOf,normalizeName,discoverDocuments} from './official-parser.ts';
+import {representsHamilton} from './club-representation.ts';
 import {isEventScoringSource} from './national-events.ts';
 import type {LiveEvent} from './club-types';
 
@@ -47,15 +48,20 @@ export async function scoringCatalog(event:LiveEvent,hub:string,read:Reader){
   const categories:Category[]=(await json('event/'+app.eventId+'/categories')).Categories;
   if(!Array.isArray(categories)||!categories.length||categories.length>250)throw Error('官方计分类别待核对');
   const focus=event.participants.filter(p=>p.skaterIds.length);
+  const other:Array<{category:string;id:string;url:string}>=[];
   const files=categories.flatMap(c=>{
     if(!uuid.test(c.categoryId))throw Error('计分类别标识异常');
     const category=startingCategory(c);
+    const file={category,id:c.categoryId,url:hub+'#/cat/'+c.categoryId};
     if(!focus.some(p=>categoryCompatible(p.category,category)&&
-      (groupOf(p.category)===null||groupOf(category)===null||groupOf(p.category)===groupOf(category))))return [];
-    return [{category,id:c.categoryId,url:hub+'#/cat/'+c.categoryId}];
+      (groupOf(p.category)===null||groupOf(category)===null||groupOf(p.category)===groupOf(category)))){other.push(file);return [];}
+    return [file];
   });
-  if(focus.length&&!files.length)throw Error('计分类别与本场俱乐部报名未匹配');
-  return {files,async rows(id:string){
+  // A revised scoring draw may have no matching entry PDF. Check remaining
+  // divisions in bounded batches, including late additions and renamed groups.
+  const known=new Set(focus.map(p=>normalizeName(p.name)));
+  const relevant=(row:ResultRow)=>representsHamilton(row.club)||known.has(normalizeName(row.name));
+  return {files,other,relevant,async rows(id:string){
     const segments:Segment[]=(await json('category/'+id+'/segments')).Segments;
     if(!Array.isArray(segments)||!segments.length||segments.length>6||segments.some(s=>!uuid.test(s.segmentId)))throw Error('计分项目待核对');
     if(segments.some(s=>s.resultsVisible!==true||s.resultsAuthorized!==true||s.segmentStatus!=='COMPLETE'))return null;

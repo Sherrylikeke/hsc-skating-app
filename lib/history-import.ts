@@ -1,3 +1,4 @@
+import {reconcileOfficialRoster} from './official-roster.ts';
 import {scoringCatalog,scoringHub} from './scoring-results.ts';
 import {eligibleEntry,memberClubs} from './club-representation.ts';
 import type {ClubSkater,HistoryEvent,HistoryRecord,LiveEvent} from './club-types.ts';
@@ -23,7 +24,7 @@ const normalizeHub=(url:URL)=>{
 const sameHost=(a:URL,b:URL)=>a.hostname.replace(/^www\./,'')===b.hostname.replace(/^www\./,'');
 const errorText=(error:unknown)=>error instanceof Error?error.message:String(error);
 type FileProgress={attemptedAt:string;unpublished?:boolean;hash?:string;error?:string};
-type Progress={checkedAt:string;unpublished?:number;source?:string;total:number;verified:number;rosterHash?:string;files:Record<string,FileProgress>;error?:string};
+type Progress={discovered?:string[];scanned?:string[];remaining?:number;checkedAt:string;unpublished?:number;source?:string;total:number;verified:number;rosterHash?:string;files:Record<string,FileProgress>;error?:string};
 type ReadSource=(url:string,maxBytes?:number)=>Promise<Uint8Array>;
 type ReadPdf=(bytes:Uint8Array)=>Promise<PdfItem[][]>;
 
@@ -109,7 +110,7 @@ export async function selectHistoryImports(database:D1Database,events:LiveEvent[
   const states=await progress(database,recent);
   const ready=recent.filter(event=>{
     const state=states.get(event.id);
-    const complete=state&&state.total>0&&state.verified===state.total&&!state.error;
+    const complete=state&&!state.remaining&&state.total>0&&state.verified===state.total&&!state.error;
     const interval=complete&&!onCompetitionDay(event,today)?24*60:retryMinutes;
     return !state||now-Date.parse(state.checkedAt)>=interval*60_000;
   }).sort((a,b)=>(states.get(a.id)?.checkedAt||'').localeCompare(states.get(b.id)?.checkedAt||'')
@@ -134,6 +135,22 @@ export async function importHistory(database:D1Database,event:LiveEvent,roster:C
     if(dynamic){
       state.source=dynamic;
       const catalog=await scoringCatalog(event,dynamic,readSource);
+      const scanned=new Set(old?.scanned||[]),discovered=new Set(old?.discovered||[]);
+      const extra=catalog.other.filter(f=>!scanned.has(f.id)&&!discovered.has(f.id));
+      // Check ungrouped, uncommon and recently reclassified disciplines first.
+      const priority=(name:string)=>/Solo Pattern Dance|Adult Silver Women|NQ U13|NQ O12/i.test(name)?0:1;
+      extra.sort((a,b)=>priority(a.category)-priority(b.category));
+      const sweep=extra.slice(0,active?6:20);
+      for(let i=0;i<sweep.length;i+=3)await Promise.all(sweep.slice(i,i+3).map(async file=>{
+        try{
+          const rows=await catalog.rows(file.id);
+          if(rows?.some(catalog.relevant))discovered.add(file.id);
+          if(rows||!active)scanned.add(file.id);
+        }catch(error){errors.push(file.category+' '+errorText(error));}
+      }));
+      state.discovered=[...discovered];state.scanned=[...scanned];
+      state.remaining=catalog.other.filter(f=>!scanned.has(f.id)&&!discovered.has(f.id)).length;
+      catalog.files.push(...catalog.other.filter(f=>discovered.has(f.id)));
       state.total=catalog.files.length;
       const due=catalog.files.filter(f=>{
         const previous=state.files[f.url];
@@ -144,9 +161,21 @@ export async function importHistory(database:D1Database,event:LiveEvent,roster:C
         try{
           const rows=await catalog.rows(file.id);
           if(!rows){state.files[file.url]={attemptedAt:now,unpublished:true};return;}
-          const records=await matchedResults(event,roster,file.category,dynamic,rows,file.url);
+          const hash=await digest(new TextEncoder().encode(JSON.stringify(rows)));
+          const official=rows.filter(row=>catalog.relevant(row)&&!/synchro/i.test(file.category)).map(row=>({
+            id:file.id+'|'+normalizeName(row.name),name:row.name,category:file.category,club:row.club,section:'',
+            skaterIds:[] as string[],matchStatus:'',sourceUrl:file.url
+          }));
+          const current=[...roster];
+          if(official.length){
+            const matched=await reconcileOfficialRoster(database,roster,official,{url:file.url,kind:'results',label:file.category,hash,checkedAt:now},now);
+            for(const entry of matched.participants)if(entry.skaterIds.length===1&&!entry.name.includes('/')&&!current.some(s=>s.id===entry.skaterIds[0])){
+              current.push({id:entry.skaterIds[0],name:entry.name} as ClubSkater);
+            }
+          }
+          const records=await matchedResults(event,current,file.category,dynamic,rows,file.url);
           updates.push(...records);
-          state.files[file.url]={attemptedAt:now,hash:await digest(new TextEncoder().encode(JSON.stringify(rows)))};
+          state.files[file.url]={attemptedAt:now,hash};
         }catch(error){state.files[file.url]={attemptedAt:now,error:errorText(error)};}
       }));
       state.verified=catalog.files.filter(f=>state.files[f.url]?.hash&&!state.files[f.url]?.error).length;
@@ -227,13 +256,13 @@ export async function importHistory(database:D1Database,event:LiveEvent,roster:C
     .bind(prefix+event.id,JSON.stringify(state)));
   await database.batch(writes);
   const saved=await database.prepare('SELECT count(*) AS n FROM history_records WHERE event_id=?').bind(event.id).first<{n:number}>();
-  return {id:event.id,name:event.name,checkedAt:now,files:state.total,verified:state.verified,unpublished:state.unpublished||0,records:saved?.n||0,errors};
+  return {id:event.id,name:event.name,checkedAt:now,files:state.total,verified:state.verified,remaining:state.remaining||0,unpublished:state.unpublished||0,records:saved?.n||0,errors};
 }
 
 export async function historyImportStatus(database:D1Database){
   const {results}=await database.prepare("SELECT key,value FROM app_meta WHERE key LIKE 'official-results:%'").all<{key:string;value:string}>();
   return results.map(row=>{
     const state=JSON.parse(row.value) as Progress;
-    return {id:row.key.slice(prefix.length),checkedAt:state.checkedAt,files:state.total,verified:state.verified,unpublished:state.unpublished||0,error:state.error};
+    return {id:row.key.slice(prefix.length),checkedAt:state.checkedAt,files:state.total,verified:state.verified,remaining:state.remaining||0,unpublished:state.unpublished||0,error:state.error};
   });
 }
