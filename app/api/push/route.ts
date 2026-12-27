@@ -1,4 +1,4 @@
-import {adminDevices,adminTest} from '../../../lib/admin-push';
+import {adminDevices,adminTest,testReceipt} from '../../../lib/admin-push';
 import {requestMember} from '../../../lib/member-runtime';
 import {AccessError,bodyJSON,digest,failure,json,nowISO,rateLimit,requireRole} from '../../../lib/member-access';
 import {isScheduleCoach} from '../../../lib/coach-identity';
@@ -10,6 +10,8 @@ export async function POST(request:Request){
   try{
     const member=await requestMember(request),body=await bodyJSON(request);
     const database=await pushDB(),allowed=allowedTopics(member),coach=isScheduleCoach(member);
+    if(body.action==='test-displayed'||body.action==='test-status')
+      return json(await testReceipt(database,member,body.testId,body.action==='test-displayed'));
     if(body.action==='test-devices')return json({devices:await adminDevices(database,member)});
     if(body.action==='test'){
       requireRole(member,'admin');

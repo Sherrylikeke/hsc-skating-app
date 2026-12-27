@@ -64,6 +64,10 @@ export default function PushPanel({memberId,admin}:{memberId:string;admin:boolea
         setBlocked(true);setNotice(text('Allow notifications for HSC in device or browser settings, then reopen this page.','请在设备或浏览器设置中允许 HSC 通知，然后重新打开此页。'));return;
       }
       const sub=await existing();
+      if(sub&&admin){
+        const reg=await navigator.serviceWorker.getRegistration('/');
+        if(reg?.active?.scriptURL===location.origin+worker)void reg.update().catch(()=>{});
+      }
       const data=await request('status',sub);
       if(!cancelled)update({...data,enabled:data.enabled&&Notification.permission==='granted'});
     }
@@ -144,12 +148,32 @@ function AdminPushTest({refresh}:{refresh:number}){
     }).finally(()=>{if(!cancelled)setLoading(false);});
     return ()=>{cancelled=true;};
   },[refresh,reload,locale]);
+  const [lastTest,setLastTest]=useState('');
+  useEffect(()=>{
+    if(!lastTest)return;
+    let cancelled=false,attempts=0;
+    const code=lastTest.slice(0,6).toUpperCase();
+    let timer=setTimeout(poll,2000);
+    async function poll(){
+      const result=await pushRequest<{displayed:boolean}>({action:'test-status',testId:lastTest}).catch(()=>null);
+      if(cancelled)return;
+      if(result?.displayed){
+        setNotice(text('Device confirmed the notification display request. Check the notification tray.','设备已确认调用显示通知成功，请查看通知栏。')+' #'+code);
+      }else if(++attempts<9){
+        timer=setTimeout(poll,3500);
+      }else{
+        setNotice(text('No device confirmation yet. Check your phone and open HSC Account there to update notification support.','暂未收到设备回执。请检查手机通知栏，并在手机上打开 HSC 账号页更新推送组件。')+' #'+code);
+      }
+    }
+    return ()=>{cancelled=true;clearTimeout(timer);};
+  },[lastTest]);
   async function send(){
     if(!target||sending||loading)return;
-    setSending(true);setNotice('');
+    setSending(true);setNotice('');setLastTest('');
     try{
-      await pushRequest({action:'test',deviceId:target});
-      setNotice(text('Test sent. Check the selected device, even with HSC closed.','测试已发送。即使 HSC 已关闭，也请查看所选设备的系统通知。'));
+      const {testId}=await pushRequest<{testId:string}>({action:'test',deviceId:target});
+      setNotice(text('Push service accepted the test. Waiting for the device…','推送服务已接受测试，正在等待设备回执…')+' #'+testId.slice(0,6).toUpperCase());
+      setLastTest(testId);
     }catch(error){
       const code=error instanceof Error?error.message:'';
       if(['404','410'].includes(code)){

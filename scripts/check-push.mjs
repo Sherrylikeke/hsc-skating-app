@@ -61,10 +61,11 @@ const {deliverPush,closingSoon}=await import('../lib/push-delivery.ts');
 const {groupChanges,allowedTopics}=await import('../lib/push-policy.ts');
 const {validateSubscription}=await import('../lib/web-push.ts');
 const {adminPreview}=await import('../lib/admin-push.ts');
-assert.deepEqual(adminPreview('en'),{tag:'hsc-test',title:'[TEST] HSC Winter Classic',
+const previewId='abc12345-1111-4111-abcd-000000000000';
+assert.deepEqual(adminPreview('en',previewId),{tag:'hsc-test:'+previewId,title:'[TEST ABC123] HSC Winter Classic',
  body:'Jamie Chen — Schedule updated · 2027-01-16 14:30–15:05 Pad A · STAR 5'});
-assert.equal(adminPreview('zh').title,'[测试] HSC Winter Classic');
-assert.match(adminPreview('zh').body,/Jamie Chen：赛程已更新/);
+assert.equal(adminPreview('zh',previewId).title,'[测试 ABC123] HSC Winter Classic');
+assert.match(adminPreview('zh',previewId).body,/Jamie Chen：赛程已更新/);
 const device=id=>({endpoint:'https://web.push.apple.com/'+id,keys:{auth:randomBytes(16).toString('base64url'),p256dh:pair().publicKey}});
 const coach=device('coach'),parent=device('parent');
 for(const url of ['https://web.push.apple.com.evil.test/q','https://localhost/q','http://web.push.apple.com/q','https://web.push.apple.com:444/q'])
@@ -126,12 +127,22 @@ assert.equal((await connector()).isError,false);
 assert.equal((await post('admin',tablet,'save')).status,200);
 assert.equal((await list()).length,2);
 assert.equal((await connector()).isError,true);
-assert.equal((await remote('admin',target.id)).status,200);
+const sent=await remote('admin',target.id);
+assert.equal(sent.status,200);
+const {testId}=await sent.json();
+const receipt=(user,action)=>{globalThis.pushFixture.member=sql.prepare('SELECT * FROM hsc_members WHERE id=?').get(user);
+ return POST(new Request('https://hsc.test/api/push',{method:'POST',headers:{origin:'https://hsc.test','content-type':'application/json'},body:JSON.stringify({action,testId})}));};
+assert.equal((await receipt('p','test-displayed')).status,403);
+assert.equal((await receipt('second','test-displayed')).status,404);
+assert.equal((await (await receipt('admin','test-status')).json()).displayed,false);
+assert.equal((await (await receipt('admin','test-displayed')).json()).displayed,true);
+assert.equal((await (await receipt('admin','test-status')).json()).displayed,true);
 assert.equal((await post('admin',tablet,'test')).status,200);
 assert.equal((await remote('admin',target.id)).status,429);
 assert.deepEqual(calls,['phone','phone','tablet']);calls=[];
 sql.exec("UPDATE hsc_members SET auth_version=2 WHERE id='admin'");
 assert.equal((await remote('admin',target.id)).status,404);
+assert.equal((await receipt('admin','test-status')).status,404);
 assert.deepEqual(await list(),[]);
 assert.equal((await deliverPush()).accepted,0);
 const rows=[change('a','one',{result:{}}),change('b','one',{startingOrderChanged:true}),change('other','two',{entryChanged:true})];
@@ -183,16 +194,18 @@ console.log('Push scope, grouping, encrypted test, D1 retries, concurrent delive
 
 // Exercise the browser worker without requesting permission or contacting a device.
 const {runInNewContext}=await import('node:vm');
-let notification,opened;
+let notification,opened;const receipts=[];
 const listeners={};
-runInNewContext(fs.readFileSync('public/hsc-push.js','utf8'),{URL,self:{
+runInNewContext(fs.readFileSync('public/hsc-push.js','utf8'),{URL,AbortSignal,fetch:async(url,init)=>{
+ assert.equal(url,'/api/push');assert.equal(init.credentials,'same-origin');receipts.push(JSON.parse(init.body));
+},self:{
   location:{origin:'https://hsc.test'},
   addEventListener:(type,fn)=>{listeners[type]=fn;},
   registration:{showNotification:async (title,options)=>{notification={title,...options};}},
   clients:{openWindow:async href=>{opened=href;}},
 }});
 assert(!listeners.fetch);
-for(const [tag,path] of [['hsc-test','/?tab=account'],['event:111','/workspace']]){
+for(const [tag,path] of [['hsc-test','/?tab=account'],['event:111','/workspace'],['hsc-test:'+previewId,'/?tab=account']]){
   let promise;
   const waitUntil=p=>{promise=p;};
   listeners.push({waitUntil,data:{json:()=>({title:'HSC',tag,url:'https://untrusted.test/'})}});
@@ -202,4 +215,5 @@ for(const [tag,path] of [['hsc-test','/?tab=account'],['event:111','/workspace']
   await promise;
   assert.equal(opened,'https://hsc.test'+path);
 }
+assert.deepEqual(receipts,[{action:'test-displayed',testId:previewId}]);
 console.log('Service worker display and same-origin click navigation passed.');
