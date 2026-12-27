@@ -3,7 +3,12 @@ import {AccessError,nowISO,scheduleSkaterIds} from './member-access.ts';
 import type {Member} from './member-access.ts';
 import type {LiveEvent} from './club-types.ts';
 
-export type OfficialUpdate={changeId:string;eventId:string;eventName:string;skaterName:string;source:string;checkedAt:string;entryChanged:boolean;scheduleChanged:boolean;startingOrderPublished?:boolean;startingOrderChanged?:boolean;estimatedFromShort?:boolean;removed:boolean;categories:string[];sessions:Array<{date:string;start:string;end:string;rink:string;category:string}>;result?:{rank:number|string|null;totalScore:number|string|null;withdrawn:boolean;revised:boolean}};
+type Session={date:string;start:string;end:string;rink:string;category:string};
+function additions<T>(current:T[],previous:T[]){
+  const before=new Set(previous.map(item=>JSON.stringify(item)));
+  return current.filter(item=>!before.has(JSON.stringify(item)));
+}
+export type OfficialUpdate={changeId:string;eventId:string;eventName:string;skaterName:string;source:string;checkedAt:string;entryChanged:boolean;scheduleChanged:boolean;startingOrderPublished?:boolean;startingOrderChanged?:boolean;estimatedFromShort?:boolean;removed:boolean;categories:string[];sessions:Session[];changedSessions?:Session[];changedOrders?:ReturnType<typeof officialSkaterOrders>;result?:{rank:number|string|null;totalScore:number|string|null;withdrawn:boolean;revised:boolean}};
 export type OfficialNotice={id:string;skater_id:string;read_at:string|null;created_at:string;payload:OfficialUpdate};
 export function announcedStartingOrders(event:LiveEvent|null){
   return !!event?.documents.some(doc=>doc.kind==='start-order')&&
@@ -18,12 +23,13 @@ export function officialUpdate(event:LiveEvent,previous:LiveEvent|null,skaterId:
   const entries=(source:LiveEvent|null)=>source?.participants.filter(p=>p.skaterIds.includes(skaterId)).map(({name,category})=>({name,category})).sort((a,b)=>a.category.localeCompare(b.category))||[];
   const after=entries(event),before=entries(previous),name=after[0]?.name||before[0]?.name||event.startingOrders?.find(o=>o.skaterIds.includes(skaterId))?.name||'';
   const sessions=(source:LiveEvent|null)=>source?scheduleRows([{...source,participants:source.participants.filter(entry=>entry.skaterIds.includes(skaterId))}],[{id:skaterId,name,coach:''}]).filter(row=>!row.uncertain).map(({date,start,end,rink,category})=>({date,start,end,rink,category})):[];
-  const current=sessions(event);
+  const current=sessions(event),prior=sessions(previous);
   const startingOrderPublished=announcedStartingOrders(event)&&!announcedStartingOrders(previous);
   const orders=officialSkaterOrders(event,skaterId);
-  const startingOrderChanged=JSON.stringify(orders)!==JSON.stringify(officialSkaterOrders(previous,skaterId));
+  const priorOrders=officialSkaterOrders(previous,skaterId);
+  const startingOrderChanged=JSON.stringify(orders)!==JSON.stringify(priorOrders);
   const checkedAt=startingOrderPublished&&!startingOrderChanged?event.linksCheckedAt||event.checkedAt:event.detailCheckedAt||event.checkedAt;
-  return {changeId,eventId:event.id,eventName:event.name,skaterName:name,source:event.url,checkedAt,entryChanged:JSON.stringify(after)!==JSON.stringify(before),scheduleChanged:JSON.stringify(current)!==JSON.stringify(sessions(previous)),startingOrderPublished,startingOrderChanged,estimatedFromShort:orders.some(order=>order.estimatedFromShort),removed:!after.length&&!orders.length,categories:after.map(e=>e.category),sessions:current};
+  return {changeId,eventId:event.id,eventName:event.name,skaterName:name,source:event.url,checkedAt,entryChanged:JSON.stringify(after)!==JSON.stringify(before),scheduleChanged:JSON.stringify(current)!==JSON.stringify(prior),changedSessions:additions(current,prior),changedOrders:additions(orders,priorOrders),startingOrderPublished,startingOrderChanged,estimatedFromShort:orders.some(order=>order.estimatedFromShort),removed:!after.length&&!orders.length,categories:after.map(e=>e.category),sessions:current};
 }
 export async function officialRecipientMap(database:D1Database){
   const {results}=await database.prepare("SELECT * FROM hsc_members WHERE status IN ('active','club-viewer')").all<Member>();

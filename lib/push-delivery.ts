@@ -5,7 +5,6 @@ import {assignedToCoach,isScheduleCoach} from './coach-identity';
 import {scheduleCoachProfile} from './coach-profile';
 import {homeEventCards} from './event-registration';
 import {scheduleInstant} from './schedule-time';
-import {recentRuns} from './sync-receipt';
 import {pushDB,calendarItems,type Device} from './push-store';
 import {allowedTopics,groupChanges,type Change} from './push-policy';
 import {sendPush,validateSubscription} from './web-push';
@@ -33,13 +32,13 @@ export async function deliverPush(){
     WHERE rowid>? AND kind='official-update' AND state!='cancelled' ORDER BY rowid`).bind(start).all<Change>();
   const end=changes.at(-1)?.seq??start;
   const now=Date.now(),today=todayToronto();
-  const runs=await recentRuns(db),last=runs.find(r=>r.finished);
   const notices=devices.some(d=>d.topics.includes('"club"'))?await calendarItems():[];
   const events=devices.some(d=>d.topics.includes('"registration"'))?
     (await readLiveEvents()).map(e=>({...e,needsReview:false})):[];
   const due=events.some(e=>e.registrations?.some(w=>closingSoon(w,e.timezone,now,today)));
   const roster=changes.length||due?await profiles({forSync:true}):[];
   const skaters=due?await profilesWithRegistrationHistory(roster,today):roster;
+  const names=new Map(roster.map(s=>[s.id,s.name]));
   const scopes=new Map<string,Set<string>>();
   async function processDevice(device:typeof devices[number]){
     const member:Member={id:device.member_id,email:'',name:device.name,role:device.role,status:device.status,
@@ -57,7 +56,7 @@ export async function deliverPush(){
       scopes.set(member.id,ids);
     }
     const scope=ids??new Set<string>();
-    const batch=groupChanges(changes.filter(c=>c.seq>device.cursor),scope,topics,device.lang);
+    const batch=groupChanges(changes.filter(c=>c.seq>device.cursor),scope,topics,device.lang,names);
     if(topics.includes('registration')&&due&&scope.size){
       for(const {event,windows} of homeEventCards(events,skaters,[...scope],today,now)){
         const closing=windows.find(w=>closingSoon(w,event.timezone,now,today));
@@ -68,9 +67,6 @@ export async function deliverPush(){
     }
     if(topics.includes('club'))for(const {key,notice} of notices)
       batch.push({key,alert:{tag:'club:'+notice.id,title:zh?'HSC 俱乐部日历更新':'HSC calendar update',body:notice.start+' · '+notice.title.slice(0,130)}});
-    if(topics.includes('failure')&&last&&last.started>=device.enabled&&['failed','partial'].includes(last.outcome))
-      batch.push({key:'failure:'+last.started,alert:{tag:'hsc-sync',title:zh?'HSC 同步异常':'HSC sync issue',
-        body:zh?'部分赛事资料可能未更新，请检查同步记录。':'Some event data may be out of date. Check the sync report.'}});
 
     const seen=new Set<string>(JSON.parse(device.seen)),pending=batch.filter(item=>!seen.has(item.key));
     if(!pending.length&&end<=device.cursor)return;

@@ -65,7 +65,7 @@ const coach=device('coach'),parent=device('parent');
 for(const url of ['https://web.push.apple.com.evil.test/q','https://localhost/q','http://web.push.apple.com/q','https://web.push.apple.com:444/q'])
   await assert.rejects(validateSubscription({...coach,endpoint:url}));
 assert(!allowedTopics({status:'club-viewer',role:null,requested_role:'coach'}).includes('club'));
-assert(allowedTopics({status:'active',role:'admin'}).includes('failure'));
+assert(!allowedTopics({status:'active',role:'admin'}).includes('failure'));
 async function post(id,subscription,action,topics=['entry','schedule','order','result','club','failure'],deviceId){
  globalThis.pushFixture.member=sql.prepare('SELECT * FROM hsc_members WHERE id=?').get(id);
  return POST(new Request('https://hsc.test/api/push',{method:'POST',headers:{origin:'https://hsc.test','content-type':'application/json'},body:JSON.stringify({action,subscription,topics,deviceId})}));
@@ -101,6 +101,16 @@ const remote=(user,id)=>post(user,null,'test',undefined,id);
 const connector=async()=> (await (await mcp(new Request('https://hsc.test/mcp',{method:'POST',body:JSON.stringify({id:1,method:'tools/call',params:{name:'test_hsc_admin_push'}})}))).json()).result;
 assert.deepEqual(await list(),[]);
 assert.equal((await post('admin',phone,'save')).status,200);
+// Old subscriptions must become quiet immediately, even before reopening Account.
+sql.exec(`UPDATE hsc_push_devices SET topics='["entry","failure"]' WHERE member_id='admin'`);
+for(const [hour,outcome] of ['partial','partial','failed'].entries()){
+ const started='2099-01-01T0'+hour+':00:00Z';
+ sql.prepare("INSERT OR REPLACE INTO app_meta VALUES('official-calendar-runs-v1',?)").run(JSON.stringify([{started,finished:started,outcome}]));
+ assert.equal((await deliverPush()).accepted,0);
+}
+const prefs=await (await post('admin',phone,'status')).json();
+assert.deepEqual(prefs.topics,['entry']);
+assert(!prefs.allowed.includes('failure'));
 const [target]=await list();
 assert.deepEqual(Object.keys(target).sort(),['enabled','id','service']);
 assert.equal((await remote('c',target.id)).status,403);
@@ -120,9 +130,25 @@ assert.equal((await remote('admin',target.id)).status,404);
 assert.deepEqual(await list(),[]);
 assert.equal((await deliverPush()).accepted,0);
 const rows=[change('a','one',{result:{}}),change('b','one',{startingOrderChanged:true}),change('other','two',{entryChanged:true})];
-const grouped=groupChanges(rows,new Set(['a','b']),saved.topics,'en');
+const names=new Map([['a','Robin'],['b','Jamie'],['other','Outside']]);
+const grouped=groupChanges(rows,new Set(['a','b']),saved.topics,'en',names);
 assert.equal(grouped.length,1);
-assert.match(grouped[0].alert.body,/Results.*Starting order/);
+assert.equal(grouped[0].alert.title,'Competition one');
+assert.equal(grouped[0].alert.body,'Robin — Results posted\nJamie — Starting order updated');
+const detail=(extra,id='a')=>({seq:7,skater_id:id,payload:JSON.stringify({eventId:'ice',eventName:'Ice Classic',...extra})});
+const updates=[
+ detail({scheduleChanged:true,changedSessions:[{date:'2027-01-16',start:'08:00',end:'08:30',rink:'Pad A'}]}),
+ detail({startingOrderChanged:true,changedOrders:[{program:'Free',startNumber:4,estimatedFromShort:true}]}),
+ detail({result:{rank:2,totalScore:37.25,revised:true},categories:['STAR 5']},'b'),
+ detail({entryChanged:true,categories:['Others']},'other')
+];
+const preview=(lang,topics=saved.topics)=>groupChanges(updates,new Set(['a','b']),topics,lang,names)[0].alert.body;
+assert.match(preview('en'),/Robin — Schedule updated · 2027-01-16 08:00–08:30 Pad A .*Estimated starting order · Free · #4\nJamie — Results revised · STAR 5 · Rank 2 · 37.25 pts$/);
+assert.equal(preview('zh',['result']),'Jamie：成绩已修订 · STAR 5 · 名次 2 · 37.25 分');
+assert(!preview('zh').includes('Outside'));
+assert.equal(preview('en',['entry','order']),'Robin — Estimated starting order · Free · #4');
+assert.equal(groupChanges([detail({})],new Set(['a']),saved.topics,'en').length,0);
+assert(!JSON.stringify(grouped).includes('Outside'));
 assert(!JSON.stringify(grouped).includes('Private name'));
 assert.equal((await deliverPush()).accepted,2);
 assert.deepEqual(calls.sort(),['coach','parent']);

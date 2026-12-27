@@ -107,6 +107,7 @@ export default function PushPanel({memberId,admin}:{memberId:string;admin:boolea
     {prefs&&!blocked&&<>
       <p>{prefs.coach?text('Only competitions involving your assigned skaters. One notification per competition per sync.','只通知你负责的选手参加的比赛。每轮同步，每场比赛最多一条。'):
         text('Competition updates follow My Skaters. Choose what to receive on this device.','赛事更新按「我的选手」筛选。请选择此设备接收的通知。')}</p>
+      <p>{text('Notifications may show skater names and competition details on your lock screen.','锁屏通知可能显示选手姓名和比赛详情。')}</p>
       <fieldset disabled={busy}><legend>{text('Updates','更新类型')}</legend>
         {prefs.allowed.map(topic=><label key={topic}><input type="checkbox" checked={topics.includes(topic)}
           onChange={e=>setTopics(e.target.checked?[...topics,topic]:topics.filter(t=>t!==topic))}/>{labels[topic][locale==='zh'?1:0]}</label>)}

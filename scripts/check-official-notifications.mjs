@@ -51,6 +51,7 @@ const revised={...event,blocks:[{...block,start:'08:30',end:'09:00'}]};await dat
 const updated=await listOfficialNotices(database,members.viewer);assert.equal(updated.length,2);assert.ok(updated.some(n=>n.payload.scheduleChanged&&n.payload.sessions[0].start==='08:30'));
 await drainOutbox(database);assert.equal((await listOfficialNotices(database,members.viewer)).length,2);
 const newFollowerNotice=(await listOfficialNotices(database,members.follower))[0];
+assert.equal(newFollowerNotice.payload.changedSessions[0].start,'08:30');
 assert.equal(newFollowerNotice.payload.sessions[0].start,'08:30','A new official revision still appears');
 database.database.prepare("UPDATE hsc_home_skaters SET pinned=0 WHERE member_id='follower'").run();
 assert.deepEqual(await listOfficialNotices(database,members.follower),[]);
