@@ -12,7 +12,9 @@ export function parseEntryPdf(pages:PdfItem[][],sourceUrl:string,roster:Array<{i
     const header=items.find(item=>item.str.trim()==='Name');
     const club=items.find(item=>item.str.trim()==='Club'&&header&&Math.abs(item.y-header.y)<3);
     const section=items.find(item=>item.str.trim()==='Section'&&header&&Math.abs(item.y-header.y)<3);
-    const category=items.filter(item=>header&&item.y>header.y&&/^Category\s*:/i.test(item.str.trim())).sort((first,second)=>first.y-second.y)[0]?.str.replace(/^Category\s*:\s*/i,'').trim();
+    const title=items.filter(item=>header&&item.y>header.y&&/^Category\s*:/i.test(item.str.trim())).sort((first,second)=>first.y-second.y)[0];
+    const category=title&&items.filter(i=>Math.abs(i.y-title.y)<2&&i.x>=title.x&&i.str.trim())
+      .sort((a,b)=>a.x-b.x).map(i=>i.str.trim()).join(' ').replace(/^Category\s*:\s*/i,'').trim();
     if(!header||!club||!section||!category||!(header.x<club.x&&club.x<section.x))throw new Error(`报名 PDF 第 ${page+1} 页缺少已验证的类别或姓名/俱乐部/地区表头`);
     const footer=items.filter(item=>/^Number Entries\s*:/i.test(item.str.trim())).sort((first,second)=>second.y-first.y)[0];
     const bottom=footer?.y??items.find(item=>/^Date:$/.test(item.str.trim()))?.y;

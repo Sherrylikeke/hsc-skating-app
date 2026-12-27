@@ -30,14 +30,35 @@ export async function importEntries(document:OfficialDocument,previous:Participa
   const files=discovered.map(file=>({...old.get(file.url),...file,removedFromDirectory:undefined}));
   const current=new Set(files.map(file=>file.url));
   const removed=(state.entryFiles||[]).filter(file=>!current.has(file.url)&&(file.checkedAt||file.hash||previous.some(row=>row.sourceUrl===file.url))).map(file=>({...file,removedFromDirectory:true as const,error:'官网目录不再列出此文件，保留旧资料待核对'}));
-  const priority=(f:typeof files[number])=>!f.attemptedAt&&!f.checkedAt?0:f.error&&Date.parse(now)-Date.parse(f.attemptedAt||now)>30*60000?1:2;
+  // A profile change does not invalidate the published PDF. Re-match its saved
+  // rows locally, but re-parse incomplete legacy category headings from source.
+  const splitTitle=new Set(previous.filter(p=>/^STAR\s*\d+$/i.test(p.category)&&/artistic/i.test(p.sourceUrl)).map(p=>p.sourceUrl));
+  const index=new Map<string,string[]>();
+  for(const profile of roster)if(!profile.identityPending){
+    const key=normalizeName(profile.name);
+    index.set(key,[...(index.get(key)||[]),profile.id]);
+  }
+  const rematch=new Set<string>();
+  for(const file of files){
+    if(file.checkedAt&&!file.error&&file.hash&&file.parserVersion===ENTRY_PDF_VERSION&&file.matchingRosterHash!==rosterHash&&file.entryCount===previous.filter(p=>p.sourceUrl===file.url).length){
+      rematch.add(file.url);file.matchingRosterHash=rosterHash;
+    }
+  }
+  const priority=(f:typeof files[number])=>splitTitle.has(f.url)?-1:!f.attemptedAt&&!f.checkedAt?0:f.error&&Date.parse(now)-Date.parse(f.attemptedAt||now)>30*60000?1:2;
   const selected=[...files].sort((first,second)=>priority(first)-priority(second)||(first.attemptedAt||first.checkedAt||'').localeCompare(second.attemptedAt||second.checkedAt||'')).slice(0,options.registered?12:batchSize);
-  let participants=[...previous];
+  let participants=previous.map(row=>{
+    if(!rematch.has(row.sourceUrl))return row;
+    const ids=row.name.split(/\s*\/\s*/).flatMap(name=>{
+      const matches=index.get(normalizeName(name))||[];
+      return matches.length===1?matches:[];
+    });
+    return {...row,skaterIds:[...new Set(ids)],matchStatus:ids.length?'官方名单同名匹配，身份待核对':'其他参赛者'};
+  });
   for(const file of selected){
     file.attemptedAt=now;
     try{
       const payload=await readBytes(file.url,8_000_000),fileHash=await hashBytes(payload);
-      if(file.hash!==fileHash||file.parserVersion!==ENTRY_PDF_VERSION||file.matchingRosterHash!==rosterHash){
+      if(splitTitle.has(file.url)||file.hash!==fileHash||file.parserVersion!==ENTRY_PDF_VERSION||file.matchingRosterHash!==rosterHash){
         const parsed=parseEntryPdf(await readPdf(payload),file.url,roster);
         // Replace the same entrant's older Interim/general row when its final
         // category/group is verified; untouched categories stay until checked.

@@ -153,7 +153,7 @@ export function parseScheduleDocument(pages:PdfItem[][],sourceUrl:string):{block
         if(!match){
           if(shared&&(merged||lake)&&categoryKey(text)&&line.items.every(i=>i.x>endHeader.x+20)){
             const next=table.slice(idx+1).find(l=>l.items.some(i=>time24(i.str.trim())));
-            if((kap&&!next&&/SHARED WARM-UP/i.test(shared.category))||next&&next.items.some(i=>(i.x<endHeader.x-15||/shared warm[ -]?up/i.test(shared!.category))&&time24(i.str.trim())===shared!.end)){
+            if((kap&&/SHARED WARM-UP/i.test(shared.category)&&(!next||categoryKey(text).split(':')[0]===shared.categoryKey.split(':')[0]))||next&&next.items.some(i=>(i.x<endHeader.x-15||/shared warm[ -]?up/i.test(shared!.category))&&time24(i.str.trim())===shared!.end)){
               blocks.push({...shared,id:[date,rink,shared.start,text].join('|'),category:text,categoryKey:categoryKey(text),group:groupOf(text)});continue;
             }
           }

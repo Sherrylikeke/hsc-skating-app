@@ -93,7 +93,7 @@ checks.push('download failures retain old rows and same-URL content revisions re
 
 calls.length=0;
 const rosterChanged=await importEntries(second.document,second.participants,[{id:'fixture-a',name:'Alexis Collins'}],'roster-b','2026-10-23T16:00:00Z',readBytes,readPdf);
-assert.ok(rosterChanged.participants.some(row=>row.skaterIds.includes('fixture-a')));assert.ok(rosterChanged.errors.length>0);
+assert.ok(rosterChanged.participants.some(row=>row.skaterIds.includes('fixture-a')));assert.deepEqual(rosterChanged.errors,[]);assert.ok(rosterChanged.document.entryFiles.every(f=>f.matchingRosterHash==='roster-b'));
 urls=urls.slice(1);calls.length=0;
 const removed=await importEntries(second.document,second.participants,[],'roster-a','2026-10-23T17:00:00Z',readBytes,readPdf);
 assert.ok(removed.participants.some(row=>row.sourceUrl===fileUrls[0]));assert.ok(removed.errors.some(error=>error.includes('移除')));
