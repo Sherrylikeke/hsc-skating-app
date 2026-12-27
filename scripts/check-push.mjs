@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {registerHooks} from 'node:module';
+import {createECDH,randomBytes} from 'node:crypto';
+import fs from 'node:fs';
+import ts from 'typescript';
+
+const sql=new DatabaseSync(':memory:');
+const db={prepare(query){
+  const statement=sql.prepare(query);
+  return {args:[],bind(...args){this.args=args;return this;},async first(){return statement.get(...this.args);},
+    async run(){return {meta:statement.run(...this.args)};},async all(){return {results:statement.all(...this.args)};}};
+}};
+sql.exec(`
+ CREATE TABLE hsc_members(id PRIMARY KEY,role,status,requested_role,name,auth_version INTEGER);
+ INSERT INTO hsc_members VALUES ('c','coach','active','coach','Jen Jackson',1),('p','parent','active','parent','P',1);
+ CREATE TABLE hsc_outbox(id TEXT PRIMARY KEY,kind,skater_id,payload,state);
+ CREATE TABLE hsc_rate_limits(id PRIMARY KEY,count,expires_at);
+ CREATE TABLE app_meta(key PRIMARY KEY,value);
+ CREATE TABLE hsc_relations(member_id,skater_id,kind,active);
+ CREATE TABLE hsc_admissions(skater_id,admitted,payload);
+ CREATE TABLE hsc_claims(member_id,kind,payload,status,created_at);
+ CREATE TABLE hsc_home_skaters(member_id,skater_id,pinned);
+ INSERT INTO hsc_home_skaters VALUES('c','other',1),('p','other',1);`);
+function pair(){
+  const ec=createECDH('prime256v1');
+  const publicKey=ec.generateKeys('base64url');
+  return {publicKey,privateKey:ec.getPrivateKey().toString('hex').padStart(64,'0')};
+}
+const keys=pair();
+keys.privateKey=Buffer.from(keys.privateKey,'hex').toString('base64url');
+globalThis.pushFixture={db,keys:JSON.stringify(keys),roster:[{id:'a',coach:'Jennifer Jackson'},{id:'b',coach:'Bryce Davison/Jen Jackson'},{id:'other',coach:'Someone Else'}]};
+const stubs={
+  'cloudflare:workers':'export const env={HSC_WEB_PUSH_KEYS:globalThis.pushFixture.keys};',
+  'member-runtime':'export const requestMember=()=>globalThis.pushFixture.member;',
+  'club-store':'export const db=()=>globalThis.pushFixture.db,profiles=()=>globalThis.pushFixture.roster,readLiveEvents=()=>[],profilesWithRegistrationHistory=x=>x;',
+  'coach-profile':'export const scheduleCoachProfile=(_,member)=>({name:member.name});',
+};
+const hooks=registerHooks({
+ resolve(name,context,next){
+  const id=name.split('/').at(-1);
+  if(Object.hasOwn(stubs,id))return {url:'push-test:'+id,shortCircuit:true};
+  try{return next(name,context);}catch(e){
+    if(name.startsWith('.')&&context.parentURL){
+      const url=new URL(name+'.ts',context.parentURL);
+      if(fs.existsSync(url))return {url:url.href,shortCircuit:true};
+    }
+    throw e;
+  }
+ },
+ load(url,context,next){
+  if(url.startsWith('push-test:'))return {format:'module',source:stubs[url.slice(10)],shortCircuit:true};
+  if(url.startsWith('file:')&&url.endsWith('.ts'))return {format:'module',source:ts.transpileModule(fs.readFileSync(new URL(url),'utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText,shortCircuit:true};
+  return next(url,context);
+ }
+});
+const {POST}=await import('../app/api/push/route.ts');
+const {deliverPush,closingSoon}=await import('../lib/push-delivery.ts');
+const {groupChanges,allowedTopics}=await import('../lib/push-policy.ts');
+const {validateSubscription}=await import('../lib/web-push.ts');
+const device=id=>({endpoint:'https://web.push.apple.com/'+id,keys:{auth:randomBytes(16).toString('base64url'),p256dh:pair().publicKey}});
+const coach=device('coach'),parent=device('parent');
+for(const url of ['https://web.push.apple.com.evil.test/q','https://localhost/q','http://web.push.apple.com/q','https://web.push.apple.com:444/q'])
+  await assert.rejects(validateSubscription({...coach,endpoint:url}));
+assert(!allowedTopics({status:'club-viewer',role:null,requested_role:'coach'}).includes('club'));
+assert(allowedTopics({status:'active',role:'admin'}).includes('failure'));
+async function post(id,subscription,action,topics=['entry','schedule','order','result','club','failure']){
+ globalThis.pushFixture.member=sql.prepare('SELECT * FROM hsc_members WHERE id=?').get(id);
+ return POST(new Request('https://hsc.test/api/push',{method:'POST',headers:{origin:'https://hsc.test','content-type':'application/json'},body:JSON.stringify({action,subscription,topics})}));
+}
+function change(skater,eventId,extra){
+ const payload=JSON.stringify({skaterName:'Private name',eventId,eventName:'Competition '+eventId,...extra});
+ sql.prepare("INSERT INTO hsc_outbox VALUES(?,'official-update',?,?,'pending')").run(crypto.randomUUID(),skater,payload);
+ return {seq:1,skater_id:skater,payload};
+}
+change('a','old',{result:{}});
+const saved=await (await post('c',coach,'save')).json();
+assert.deepEqual(saved.topics,['entry','schedule','order','result']);
+assert.equal((await post('p',coach,'test')).status,409);
+assert.equal((await post('p',coach,'save')).status,409);
+assert.equal((await post('p',parent,'save')).status,200);
+let status=201,calls=[];
+const original=globalThis.fetch;
+globalThis.fetch=async (url,options)=>{
+ calls.push(url.split('/').at(-1));
+ assert.equal(options.redirect,'error');
+ assert.equal(options.headers['content-encoding'],'aes128gcm');
+ assert.match(options.headers.authorization,/^vapid t=/);
+ assert.equal(options.body.byteLength,4096);
+ return new Response(null,{status});
+};
+assert.equal((await post('c',coach,'test')).status,200);
+assert.deepEqual(calls,['coach']);calls=[];
+assert.equal((await deliverPush()).accepted,0);
+const rows=[change('a','one',{result:{}}),change('b','one',{startingOrderChanged:true}),change('other','two',{entryChanged:true})];
+const grouped=groupChanges(rows,new Set(['a','b']),saved.topics,'en');
+assert.equal(grouped.length,1);
+assert.match(grouped[0].alert.body,/Results.*Starting order/);
+assert(!JSON.stringify(grouped).includes('Private name'));
+assert.equal((await deliverPush()).accepted,2);
+assert.deepEqual(calls.sort(),['coach','parent']);
+assert.equal((await deliverPush()).accepted,0);
+sql.exec("INSERT INTO hsc_club_notices VALUES ('show','2099-01-01','{\"id\":\"show\",\"start\":\"2099-01-01\",\"title\":\"Ice Show\"}','admin')");
+calls=[];await deliverPush();await deliverPush();
+assert.deepEqual(calls,['parent']);
+change('a','retry',{scheduleChanged:true});status=503;
+assert.equal((await deliverPush()).retry,1);
+status=201;
+const attempts=await Promise.all([deliverPush(),deliverPush()]);
+assert.equal(attempts.reduce((n,x)=>n+x.accepted,0),1);
+assert.equal((await post('c',coach,'save',['order'])).status,200);
+change('b','disabled',{result:{}});
+assert.equal((await deliverPush()).accepted,0);
+globalThis.pushFixture.roster[0].coach='Other';
+change('a','reassigned',{startingOrderChanged:true});
+assert.equal((await deliverPush()).accepted,0);
+change('b','expired',{startingOrderPublished:true});status=410;
+assert.equal((await deliverPush()).expired,1);
+assert.equal((await (await post('c',coach,'status')).json()).enabled,false);
+sql.exec("UPDATE hsc_members SET auth_version=2");await deliverPush();
+assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM hsc_push_devices').get().n,0);
+assert(closingSoon({kind:'public',opens:'2026-11-01',closes:'2026-11-02',closesTime:'17:00'},'America/Toronto',Date.parse('2026-11-02T18:00Z'),'2026-11-02'));
+globalThis.fetch=original;hooks.deregister();
+console.log('Push scope, grouping, encrypted test, D1 retries, concurrent delivery and revocation passed.');

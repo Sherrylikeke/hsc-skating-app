@@ -1,3 +1,4 @@
+import {deliverPush} from './push-delivery';
 import {recentRuns,recordRun,verifyRun} from './sync-receipt';
 import {nationalSchedule} from './national-schedule';
 import {filterEventRoster} from './club-representation';
@@ -266,7 +267,13 @@ async function syncEventBody(id:string){
   }catch(error){event.detailError=message(error);if(event.linksCheckedAt!==now){event.linksAttemptedAt=now;event.linksError=message(error);}event.scheduleRetained=existing.blocks.length>0;await putLiveEvent(event);await putSyncStatus({lastAttempt:now,error:message(error)});throw error;}
 }
 export async function syncStatus(){return {runs:(await recentRuns(db())).slice(0,25),status:await readSyncStatus(),resultChecks:await historyImportStatus(db()),events:(await readLiveEvents()).map(event=>({id:event.id,name:event.name,start:event.start,end:event.end,linksAttemptedAt:event.linksAttemptedAt,linksCheckedAt:event.linksCheckedAt,linksError:event.linksError,documents:event.documents.filter(document=>document.kind==='schedule'||document.kind==='entries'||document.kind==='start-order').map(({kind,url,label})=>({kind,url,label})),detailCheckedAt:event.detailCheckedAt,detailSuccessAt:event.detailSuccessAt,error:event.detailError,matched:event.participants.filter(row=>row.skaterIds.length).length,participants:event.participants.length,blocks:event.blocks.length,entryFiles:entryProgress(event),startingOrderFiles:startingOrderProgress(event),startingOrderStatus:event.startingOrderStatus,entryStatus:event.entryStatus,scheduleStatus:event.scheduleStatus})),scope:'Skate Ontario 官方日历与网页／Announcement报名日期；DSTools HTML 名单；已验证的三列Interim PDF；同源目录内 Name/Club/Section 与总人数可核对的报名 PDF，目录默认每轮四份，已有HSC关联选手的赛事每轮最多十二份；明确日期分区、START/END 与 RINK 表头的赛程 PDF。其他格式或未完成批次保留链接并提示核对。',instructions:'先核对 runs 最新轮次、结果状态与 expected/written；仅 outcome=ok 表示该轮无错误。日历每轮已独立轮换最多三场官网链接，并优先检查未来21天最多三场有HSC选手的赛事，不依赖 PDF 导入；lastCalendarSuccess不代表文件导入成功，逐场核对linksCheckedAt、detailSuccessAt及error。每小时仅调用一次sync_hsc_calendar：服务器已完成日历、链接轮换和最多八场详情导入（含未来45天有本俱乐部报名的比赛）并返回detailChecks/checkedEvents/errors；nextEvents为空时不要额外重复导入。新发布的出场顺序及有HSC选手的待导入出场资料优先，兼顾修订名单、赛程与未完成批次，失败保留旧资料；检查每场detailChecks和errors而非仅HTTP状态（未来183天，最近两场加一场报名资料优先轮换：优先7日内开放或仍开放且类别/时分不完整的赛事，当天已尝试者冷却；基础轮换三场，另补本俱乐部赛事，包含 STAR 1–4）。PDF 名单分批轮转，待处理不等于全量成功。读取失败不删除旧数据。官方时段是组别时间，不推算个人时间；教练集合与备注独立保存。'};}
-async function withSyncLock<T>(operation:()=>Promise<T>):Promise<T>{
+async function pushAfterSync(){
+  // Push service outages must not roll back successful imports or block Bell.
+  const stats=await deliverPush().catch(()=>({accepted:0,expired:0,retry:1}));
+  if(stats.retry)console.warn('HSC push pending retry',stats.retry);
+  return stats;
+}
+async function withSyncLock<T extends object>(operation:()=>Promise<T>){
   const lock=JSON.stringify({token:crypto.randomUUID(),expiresAt:Date.now()+300000});
   const acquired=await db().prepare("INSERT INTO app_meta (key,value) VALUES ('official-source-lock',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE CAST(json_extract(app_meta.value,'$.expiresAt') AS INTEGER) <= ? RETURNING value").bind(lock,Date.now()).first();
   if(!acquired)throw new Error('官网资料正在同步中，请稍后重试');
@@ -274,10 +281,11 @@ async function withSyncLock<T>(operation:()=>Promise<T>):Promise<T>{
   // source lock during notification delivery or let a response timeout block retries.
   let result:T;
   try{result=await operation();}
+  catch(error){await pushAfterSync();throw error;}
   finally{await db().prepare("DELETE FROM app_meta WHERE key='official-source-lock' AND value=?").bind(lock).run();}
-  const delivery=await drainOutbox(db(),20);
+  const [delivery,push]=await Promise.all([drainOutbox(db(),20),pushAfterSync()]);
   if(delivery.retried)throw Error('赛事数据已保存，'+delivery.retried+' 条站内通知投递失败，已排队重试');
-  return result;
+  return {...result,push};
 }
 export const syncCalendar=()=>withSyncLock(syncCalendarBody);
 export const syncEvent=(id:string)=>withSyncLock(async()=>{
