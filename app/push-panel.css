@@ -11,3 +11,9 @@
 .member-account-panel .push-panel input[type=checkbox]{flex:none;width:18px;height:18px;min-height:0;margin:0;accent-color:#234779}
 .member-account-panel .push-actions button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;max-width:100%;white-space:normal;margin:0}
 @media(max-width:480px){.member-account-panel .push-actions button{width:100%}}
+
+.push-admin-test{margin-top:18px;border-top:1px solid #dbe4ee;padding-top:16px}
+.push-admin-test h3{margin:0;font-size:17px}
+.member-account-panel .push-panel .push-target{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin-top:14px}
+.member-account-panel .push-target select{max-width:100%;min-width:0;width:100%;min-height:44px;padding:8px;border:1px solid #bbccdf;border-radius:8px;background:white;color:#234779;font-size:16px}
+.push-admin-test .push-actions{margin-top:14px}
