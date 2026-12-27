@@ -19,7 +19,11 @@ export async function POST(request:Request){
   if(body.method!=='tools/call')return Response.json({jsonrpc:'2.0',id:body.id??null,error:{code:-32601,message:'Method not found'}});
   try{
     const name=body.params?.name;let value:unknown;
-    if(name==='sync_hsc_calendar')value=await syncCalendar();
+    if(name==='sync_hsc_calendar'){
+      const round=await syncCalendar();
+      // The detailed source catalog remains available via the status tool.
+      value={...round,linkChecks:round.linkChecks.map(({documents,...check})=>({...check,documentCount:documents.length}))};
+    }
     else if(name==='get_hsc_sync_status')value=await syncStatus();
     else if(name==='sync_hsc_event'){const id=body.params?.arguments?.event_id;if(!id||!officialEventId.test(id))throw new Error('比赛标识无效');value=await syncEvent(id);}
     else throw new Error('未知工具');

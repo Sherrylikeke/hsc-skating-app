@@ -270,7 +270,14 @@ async function withSyncLock<T>(operation:()=>Promise<T>):Promise<T>{
   const lock=JSON.stringify({token:crypto.randomUUID(),expiresAt:Date.now()+300000});
   const acquired=await db().prepare("INSERT INTO app_meta (key,value) VALUES ('official-source-lock',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE CAST(json_extract(app_meta.value,'$.expiresAt') AS INTEGER) <= ? RETURNING value").bind(lock,Date.now()).first();
   if(!acquired)throw new Error('官网资料正在同步中，请稍后重试');
-  try{return await operation();}finally{try{await drainOutbox(db(),100);}finally{await db().prepare("DELETE FROM app_meta WHERE key='official-source-lock' AND value=?").bind(lock).run();}}
+  // The transactional outbox has its own per-item leases. Do not hold the
+  // source lock during notification delivery or let a response timeout block retries.
+  let result:T;
+  try{result=await operation();}
+  finally{await db().prepare("DELETE FROM app_meta WHERE key='official-source-lock' AND value=?").bind(lock).run();}
+  const delivery=await drainOutbox(db(),20);
+  if(delivery.retried)throw Error('赛事数据已保存，'+delivery.retried+' 条站内通知投递失败，已排队重试');
+  return result;
 }
 export const syncCalendar=()=>withSyncLock(syncCalendarBody);
 export const syncEvent=(id:string)=>withSyncLock(async()=>{
