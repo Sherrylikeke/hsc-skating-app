@@ -32,7 +32,8 @@ keys.privateKey=Buffer.from(keys.privateKey,'hex').toString('base64url');
 globalThis.pushFixture={db,keys:JSON.stringify(keys),roster:[{id:'a',coach:'Jennifer Jackson'},{id:'b',coach:'Bryce Davison/Jen Jackson'},{id:'other',coach:'Someone Else'}]};
 const stubs={
   'cloudflare:workers':'export const env={HSC_WEB_PUSH_KEYS:globalThis.pushFixture.keys};',
-  'member-runtime':'export const requestMember=()=>globalThis.pushFixture.member;',
+  'member-runtime':'export const requestMember=()=>globalThis.pushFixture.member,syncOperator=requestMember;',
+  'official-sync':'export const syncCalendar=()=>{},syncEvent=()=>{},syncStatus=()=>{};',
   'club-store':'export const db=()=>globalThis.pushFixture.db,profiles=()=>globalThis.pushFixture.roster,readLiveEvents=()=>[],profilesWithRegistrationHistory=x=>x;',
   'coach-profile':'export const scheduleCoachProfile=(_,member)=>({name:member.name});',
 };
@@ -55,6 +56,7 @@ const hooks=registerHooks({
  }
 });
 const {POST}=await import('../app/api/push/route.ts');
+const {POST:mcp}=await import('../app/mcp/route.ts');
 const {deliverPush,closingSoon}=await import('../lib/push-delivery.ts');
 const {groupChanges,allowedTopics}=await import('../lib/push-policy.ts');
 const {validateSubscription}=await import('../lib/web-push.ts');
@@ -64,9 +66,9 @@ for(const url of ['https://web.push.apple.com.evil.test/q','https://localhost/q'
   await assert.rejects(validateSubscription({...coach,endpoint:url}));
 assert(!allowedTopics({status:'club-viewer',role:null,requested_role:'coach'}).includes('club'));
 assert(allowedTopics({status:'active',role:'admin'}).includes('failure'));
-async function post(id,subscription,action,topics=['entry','schedule','order','result','club','failure']){
+async function post(id,subscription,action,topics=['entry','schedule','order','result','club','failure'],deviceId){
  globalThis.pushFixture.member=sql.prepare('SELECT * FROM hsc_members WHERE id=?').get(id);
- return POST(new Request('https://hsc.test/api/push',{method:'POST',headers:{origin:'https://hsc.test','content-type':'application/json'},body:JSON.stringify({action,subscription,topics})}));
+ return POST(new Request('https://hsc.test/api/push',{method:'POST',headers:{origin:'https://hsc.test','content-type':'application/json'},body:JSON.stringify({action,subscription,topics,deviceId})}));
 }
 function change(skater,eventId,extra){
  const payload=JSON.stringify({skaterName:'Private name',eventId,eventName:'Competition '+eventId,...extra});
@@ -76,7 +78,7 @@ function change(skater,eventId,extra){
 change('a','old',{result:{}});
 const saved=await (await post('c',coach,'save')).json();
 assert.deepEqual(saved.topics,['entry','schedule','order','result']);
-assert.equal((await post('p',coach,'test')).status,409);
+assert.equal((await post('p',coach,'test')).status,403);
 assert.equal((await post('p',coach,'save')).status,409);
 assert.equal((await post('p',parent,'save')).status,200);
 let status=201,calls=[];
@@ -89,8 +91,33 @@ globalThis.fetch=async (url,options)=>{
  assert.equal(options.body.byteLength,4096);
  return new Response(null,{status});
 };
-assert.equal((await post('c',coach,'test')).status,200);
-assert.deepEqual(calls,['coach']);calls=[];
+assert.equal((await post('c',coach,'test')).status,403);
+assert.equal((await post('p',parent,'test')).status,403);
+assert.equal((await post('p',null,'test-devices')).status,403);
+sql.exec("INSERT INTO hsc_members VALUES ('admin','admin','active','admin','Admin',1),('second','admin','active','admin','Second',1)");
+const phone=device('phone'),tablet=device('tablet');
+const list=async()=> (await (await post('admin',null,'test-devices')).json()).devices;
+const remote=(user,id)=>post(user,null,'test',undefined,id);
+const connector=async()=> (await (await mcp(new Request('https://hsc.test/mcp',{method:'POST',body:JSON.stringify({id:1,method:'tools/call',params:{name:'test_hsc_admin_push'}})}))).json()).result;
+assert.deepEqual(await list(),[]);
+assert.equal((await post('admin',phone,'save')).status,200);
+const [target]=await list();
+assert.deepEqual(Object.keys(target).sort(),['enabled','id','service']);
+assert.equal((await remote('c',target.id)).status,403);
+assert.equal((await remote('second',target.id)).status,404);
+assert.equal((await post('admin',parent,'test')).status,404);
+assert.deepEqual(calls,[]);
+assert.equal((await connector()).isError,false);
+assert.equal((await post('admin',tablet,'save')).status,200);
+assert.equal((await list()).length,2);
+assert.equal((await connector()).isError,true);
+assert.equal((await remote('admin',target.id)).status,200);
+assert.equal((await post('admin',tablet,'test')).status,200);
+assert.equal((await remote('admin',target.id)).status,429);
+assert.deepEqual(calls,['phone','phone','tablet']);calls=[];
+sql.exec("UPDATE hsc_members SET auth_version=2 WHERE id='admin'");
+assert.equal((await remote('admin',target.id)).status,404);
+assert.deepEqual(await list(),[]);
 assert.equal((await deliverPush()).accepted,0);
 const rows=[change('a','one',{result:{}}),change('b','one',{startingOrderChanged:true}),change('other','two',{entryChanged:true})];
 const grouped=groupChanges(rows,new Set(['a','b']),saved.topics,'en');
