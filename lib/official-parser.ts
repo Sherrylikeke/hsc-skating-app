@@ -38,6 +38,8 @@ export function discoverDocuments(html:string,base:string):OfficialDocument[]{
     if(url.protocol!=='https:')continue;
     if(/^(?:www\.)?skatecanada\.ca$/.test(url.hostname)&&/^\/events\/results\/?$/i.test(url.pathname))continue;
     const label=plain(match[2]);const signal=label+' '+url.pathname;
+    // The organizer's optional paid ice booking sheet has no assigned competitors.
+    if(url.hostname==='static1.squarespace.com'&&/Practice[+ _-]+Ice[+ _-]+Schedule\.pdf$/i.test(url.pathname))continue;
     const scoring=/^(?:www\.)?skatingresults\.ca$/.test(url.hostname)&&/^\/skatecanada\/[a-z0-9-]+\/results\/?$/i.test(url.pathname);
     const kind=/schedule/i.test(signal)?'schedule':scoring||/start(?:ing)?[ -]*order|SO\.pdf$/i.test(signal)?'start-order':/(?:entry|interim)[\s_-]*list|cssEntryList|entries/i.test(signal)?'entries':/result/i.test(signal)?'results':null;
     const documentHost=/^(?:www\.)?(?:dstools\.ca|skatingresults\.ca|skateontario\.org|skatecanada\.ca|canadagames\.ca|jeuxducanada2027\.ca)$/.test(url.hostname)||url.hostname==='noticeboard.skatecanada.ca';

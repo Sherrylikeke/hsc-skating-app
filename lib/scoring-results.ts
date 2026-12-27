@@ -1,6 +1,6 @@
 import {startingOrderApp,startingCategory} from './starting-order-api.ts';
 import {categoryCompatible,groupOf,normalizeName,discoverDocuments} from './official-parser.ts';
-import {representsHamilton} from './club-representation.ts';
+import {eligibleEntry,representsHamilton} from './club-representation.ts';
 import {isEventScoringSource} from './national-events.ts';
 import type {LiveEvent} from './club-types';
 
@@ -41,7 +41,7 @@ export function combinedResults(parts:Entry[][]):ResultRow[]{
   }
   return results;
 }
-export async function scoringCatalog(event:LiveEvent,hub:string,read:Reader){
+export async function scoringCatalog(event:LiveEvent,hub:string,read:Reader,roster:ReadonlyArray<{name:string;id:string;identityPending?:boolean}>=[]){
   const app=startingOrderApp(new TextDecoder().decode(await read(hub)),hub);
   if(!app)throw Error('官方计分系统赛事标识待核对');
   const json=async(path:string)=>JSON.parse(new TextDecoder().decode(await read(app.api+'/'+path,3_000_000)));
@@ -59,9 +59,10 @@ export async function scoringCatalog(event:LiveEvent,hub:string,read:Reader){
   });
   // A revised scoring draw may have no matching entry PDF. Check remaining
   // divisions in bounded batches, including late additions and renamed groups.
-  const known=new Set(focus.map(p=>normalizeName(p.name)));
+  const exceptions=roster.filter(p=>!p.identityPending&&eligibleEntry('',p.id)).map(p=>normalizeName(p.name)).sort();
+  const known=new Set([...focus.map(p=>normalizeName(p.name)),...exceptions]);
   const relevant=(row:ResultRow)=>representsHamilton(row.club)||known.has(normalizeName(row.name));
-  return {files,other,relevant,async rows(id:string){
+  return {files,other,relevant,exceptions,async rows(id:string){
     const segments:Segment[]=(await json('category/'+id+'/segments')).Segments;
     if(!Array.isArray(segments)||!segments.length||segments.length>6||segments.some(s=>!uuid.test(s.segmentId)))throw Error('计分项目待核对');
     if(segments.some(s=>s.resultsVisible!==true||s.resultsAuthorized!==true||s.segmentStatus!=='COMPLETE'))return null;

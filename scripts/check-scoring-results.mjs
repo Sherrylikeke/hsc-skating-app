@@ -28,3 +28,10 @@ const list=parseEntryPdf([[
 ]],'https://skateontario.org/results/example/ArtisticEL.pdf',[]);
 assert.equal(list[0].category,'STAR 5 (Artistic Group 3)');
 assert.equal(list[0].section,'');
+
+const checked=await scoringCatalog(event,hub,read,[{id:'HSC-NEW-37675a81-3b40-4802-87b0-bba71ff3b0f4',name:'Exception Example'}]);
+assert.equal(checked.relevant({name:'Exception Example',club:'Other SC'}),true);
+assert.equal(checked.relevant({name:'Unrelated Example',club:'Other SC'}),false);
+assert.equal(checked.relevant({name:'New Example',club:'Hamilton Skating Club'}),true);
+import {discoverDocuments} from '../lib/official-parser.ts';
+assert.equal(discoverDocuments('<a href="https://static1.squarespace.com/static/optional+Practice+Ice+Schedule.pdf">Practice ice</a>',event.url).length,0);

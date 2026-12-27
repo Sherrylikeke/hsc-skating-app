@@ -24,7 +24,7 @@ const normalizeHub=(url:URL)=>{
 const sameHost=(a:URL,b:URL)=>a.hostname.replace(/^www\./,'')===b.hostname.replace(/^www\./,'');
 const errorText=(error:unknown)=>error instanceof Error?error.message:String(error);
 type FileProgress={attemptedAt:string;unpublished?:boolean;hash?:string;error?:string};
-type Progress={discovered?:string[];scanned?:string[];remaining?:number;checkedAt:string;unpublished?:number;source?:string;total:number;verified:number;rosterHash?:string;files:Record<string,FileProgress>;error?:string};
+type Progress={scanVersion?:string;discovered?:string[];scanned?:string[];remaining?:number;checkedAt:string;unpublished?:number;source?:string;total:number;verified:number;rosterHash?:string;files:Record<string,FileProgress>;error?:string};
 type ReadSource=(url:string,maxBytes?:number)=>Promise<Uint8Array>;
 type ReadPdf=(bytes:Uint8Array)=>Promise<PdfItem[][]>;
 
@@ -134,11 +134,12 @@ export async function importHistory(database:D1Database,event:LiveEvent,roster:C
     const hub=resultHub(event,page)||old?.source;
     if(dynamic){
       state.source=dynamic;
-      const catalog=await scoringCatalog(event,dynamic,readSource);
-      const scanned=new Set(old?.scanned||[]),discovered=new Set(old?.discovered||[]);
+      const catalog=await scoringCatalog(event,dynamic,readSource,roster);
+      state.scanVersion=await digest(new TextEncoder().encode(JSON.stringify([dynamic,catalog.exceptions])));
+      const scanned=new Set(old?.scanVersion===state.scanVersion?old?.scanned||[]:[]),discovered=new Set(old?.discovered||[]);
       const extra=catalog.other.filter(f=>!scanned.has(f.id)&&!discovered.has(f.id));
       // Check ungrouped, uncommon and recently reclassified disciplines first.
-      const priority=(name:string)=>/Solo Pattern Dance|Adult Silver Women|NQ U13|NQ O12/i.test(name)?0:1;
+      const priority=(name:string)=>/STAR .*Women/.test(name)?0:/Solo Pattern Dance|Adult|Special Olympics/i.test(name)?1:2;
       extra.sort((a,b)=>priority(a.category)-priority(b.category));
       const sweep=extra.slice(0,active?6:20);
       for(let i=0;i<sweep.length;i+=3)await Promise.all(sweep.slice(i,i+3).map(async file=>{
