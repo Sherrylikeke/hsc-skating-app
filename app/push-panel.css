@@ -1,0 +1,13 @@
+.member-account-panel .push-panel{margin:18px 0 24px;padding:18px 0;border-block:1px solid #dbe4ee;color:#234779}
+.push-panel .push-heading,.push-panel .push-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.push-panel .push-heading h2{font-size:18px;margin:0;line-height:1.35}
+.push-heading span{margin-left:auto;font-size:13px;padding:3px 10px;border-radius:16px;background:#edf1f7}
+.push-heading span.on{color:#13634c;background:#e1f4ec}
+.member-account-panel .push-panel p,.push-panel [role=status]{color:#475e78;font-size:14px;line-height:1.55;margin:10px 0 0}
+.push-panel [role=status]:empty{margin:0}
+.member-account-panel .push-panel fieldset{border:0;min-width:0;padding:0;margin:14px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr));gap:0 12px}
+.push-panel legend{font-size:13px;font-weight:600;padding:0}
+.member-account-panel .push-panel label{display:flex;flex-direction:row;align-items:center;gap:10px;min-height:44px;margin:0;font-size:15px;cursor:pointer}
+.member-account-panel .push-panel input[type=checkbox]{flex:none;width:18px;height:18px;min-height:0;margin:0;accent-color:#234779}
+.member-account-panel .push-actions button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;max-width:100%;white-space:normal;margin:0}
+@media(max-width:480px){.member-account-panel .push-actions button{width:100%}}

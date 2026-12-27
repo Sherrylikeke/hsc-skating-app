@@ -1,4 +1,5 @@
 'use client';
+import PushPanel,{checkPushOwner,detachPush} from './push-panel';
 import OfficialNotifications from './official-notifications';
 import {apiFetch as fetch,clearClientSession,isNativeClient} from '../lib/client-platform';
 import {translate,text,useLanguage,LanguageSwitch,currentLocale} from '../lib/i18n';
@@ -78,6 +79,7 @@ export default function MemberApp() {
     if(new URLSearchParams(location.search).get('tab')!=='account')navigateTab('home',true);
     setIssued('');setEditRequirement(null);setRequirementIds([]);setTitle('');setContent('');setDueAt('');setSlotKey('');setEventId('');setMatches([]);setClaimIds([]);setClaimNote('');setInviteCode('');setInviteEmail('');setInviteIds([]);setRelationMember('');setRelationSkater('');
   }
+  useEffect(()=>{if(me?.member.id&&!isNativeClient())checkPushOwner(me.member.id);},[me?.member.id]);
   async function signOut(allDevices=false){
     const native=isNativeClient();
     if((!identity&&!(native&&offlineAccount&&!allDevices))||busy)return;
@@ -85,6 +87,7 @@ export default function MemberApp() {
     try{
       let confirmed=true;
       if(me){
+        if(!native)await detachPush().catch(()=>{});
         try{await api(allDevices?'revoke-own-sessions':'logout',{});}
         catch(failure){
           if(allDevices)throw failure;
@@ -184,6 +187,7 @@ export default function MemberApp() {
         <p><strong>{me.member.name}</strong><br/>{me.member.email}{!adminRole&&<><br/>{accountType}</>}</p>
         {adminRole&&<p><a className="member-button" href="/?tab=admin">{text('Open administration','进入管理中心')}</a></p>}
         {adminRole&&identity?.provider!=='password'&&<details onToggle={event=>setLinkCredentials(event.currentTarget.open)}><summary>{text("Set up email / username login","设置邮箱 / 用户名登录")}</summary>{linkCredentials&&<PasswordPanel allowAdminLink role="admin" onComplete={async()=>{location.href='/';}}/>}</details>}
+        {active&&!isNativeClient()&&<PushPanel key={me.member.id} memberId={me.member.id}/>}
         <button className="primary" disabled={busy} onClick={()=>void signOut()}>{translate("退出登录")}</button>
         <details><summary>{text('Other devices','其他设备')}</summary><p>{text('End all of your HSC sessions, including this one.','结束你在所有设备上的 HSC 会话，包括当前设备。')}</p><button disabled={busy} onClick={()=>void signOut(true)}>{translate("撤销我的所有 HSC 会话")}</button></details>
       </section>:tab==='admin'&&adminRole?<div className="member-heading"><div><h1>{text('Administration','管理中心')}</h1><p>{accountType} · {me.member.email}</p></div></div>:<div className="member-heading"><div><p>{active ? 'YOUR CLUB WORKSPACE' : 'MEMBERSHIP REVIEW'}</p><h1>{active ? translate("欢迎，") + me.member.name : translate("身份已验证，等待会员准入")}</h1><p>{me.member.email}</p></div>{active && <a className="member-button" href="/workspace?view=personal">{adminRole ? text("Open club schedules and profiles","查看俱乐部赛程与档案") : text("View my skaters’ schedule","查看我的选手赛程")}</a>}{active&&<div className="member-schedule-links"><a className="cal-entry" href="/workspace?view=day">{text("Competition day","比赛日")}</a><a className="cal-entry" href="/workspace?view=registrations">{text("Registration board","报名看板")}</a><a className="cal-entry" href="/workspace?view=calendar">{text("Schedule calendar","赛程日历")}</a><a className="watch-entry" href="/workspace?view=watch">{text('Cheer from now','从现在看 · 给朋友加油')}</a></div>}</div>}

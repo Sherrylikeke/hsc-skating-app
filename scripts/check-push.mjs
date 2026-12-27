@@ -122,3 +122,26 @@ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM hsc_push_devices').get().n,0
 assert(closingSoon({kind:'public',opens:'2026-11-01',closes:'2026-11-02',closesTime:'17:00'},'America/Toronto',Date.parse('2026-11-02T18:00Z'),'2026-11-02'));
 globalThis.fetch=original;hooks.deregister();
 console.log('Push scope, grouping, encrypted test, D1 retries, concurrent delivery and revocation passed.');
+
+// Exercise the browser worker without requesting permission or contacting a device.
+const {runInNewContext}=await import('node:vm');
+let notification,opened;
+const listeners={};
+runInNewContext(fs.readFileSync('public/hsc-push.js','utf8'),{URL,self:{
+  location:{origin:'https://hsc.test'},
+  addEventListener:(type,fn)=>{listeners[type]=fn;},
+  registration:{showNotification:async (title,options)=>{notification={title,...options};}},
+  clients:{openWindow:async href=>{opened=href;}},
+}});
+assert(!listeners.fetch);
+for(const [tag,path] of [['hsc-test','/?tab=account'],['event:111','/workspace']]){
+  let promise;
+  const waitUntil=p=>{promise=p;};
+  listeners.push({waitUntil,data:{json:()=>({title:'HSC',tag,url:'https://untrusted.test/'})}});
+  await promise;
+  assert.equal(notification.tag,tag);
+  listeners.notificationclick({waitUntil,notification:{...notification,close(){}}});
+  await promise;
+  assert.equal(opened,'https://hsc.test'+path);
+}
+console.log('Service worker display and same-origin click navigation passed.');
