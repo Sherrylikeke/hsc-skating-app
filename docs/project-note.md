@@ -885,3 +885,5 @@
 - 2026-12-26 22:15 Toronto · 手机推送服务与每轮同步对接。教练仅按当前分配选手的赛事合并，家长按 My Skaters。密钥通过 HSC_WEB_PUSH_KEYS 部署密文提供。两份源码类型检查及模拟 D1 和推送服务的定向测试通过，未发送真实用户通知。
 
 - 2026-12-27 10:09 Toronto · Account 增加设备授权、分类、测试、关闭和退出解绑。保留 Bell。24 套独立测试、双端类型检查、Sites 构建与 Chrome 离线模拟操作通过。测试通知打开 Account，赛事通知打开工作区。不代用户授权，真机收件待验证。
+
+- 2026-12-27 10:12 Toronto · Sites V76 已发布至 hamiltonskatingclub.memberportal.dev。正式域名 Account、独立模式 manifest 和 hsc-push.js 均为 200，推送脚本与构建产物一致，匿名推送接口返回 401。手机首次需在 Account 授权并按发送测试通知。设备未实测，无全员推送。俱乐部日历变化和报名截止提醒由同步轮次检查。
