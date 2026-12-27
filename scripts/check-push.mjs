@@ -60,6 +60,11 @@ const {POST:mcp}=await import('../app/mcp/route.ts');
 const {deliverPush,closingSoon}=await import('../lib/push-delivery.ts');
 const {groupChanges,allowedTopics}=await import('../lib/push-policy.ts');
 const {validateSubscription}=await import('../lib/web-push.ts');
+const {adminPreview}=await import('../lib/admin-push.ts');
+assert.deepEqual(adminPreview('en'),{tag:'hsc-test',title:'[TEST] HSC Winter Classic',
+ body:'Jamie Chen — Schedule updated · 2027-01-16 14:30–15:05 Pad A · STAR 5'});
+assert.equal(adminPreview('zh').title,'[测试] HSC Winter Classic');
+assert.match(adminPreview('zh').body,/Jamie Chen：赛程已更新/);
 const device=id=>({endpoint:'https://web.push.apple.com/'+id,keys:{auth:randomBytes(16).toString('base64url'),p256dh:pair().publicKey}});
 const coach=device('coach'),parent=device('parent');
 for(const url of ['https://web.push.apple.com.evil.test/q','https://localhost/q','http://web.push.apple.com/q','https://web.push.apple.com:444/q'])

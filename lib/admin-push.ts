@@ -1,4 +1,5 @@
 import {AccessError,rateLimit,requireRole,type Member} from './member-access';
+import {groupChanges,type Language} from './push-policy';
 import type {Device} from './push-store';
 import {sendPush,validateSubscription} from './web-push';
 
@@ -18,6 +19,17 @@ export async function adminDevices(db:D1Database,member:Member){
   });
 }
 
+// Render a fictional change in memory, without touching the competition outbox or Bell.
+export function adminPreview(lang:Language){
+  const payload=JSON.stringify({
+    eventId:'demo',eventName:lang==='zh'?'[测试] HSC Winter Classic':'[TEST] HSC Winter Classic',
+    skaterName:'Jamie Chen',scheduleChanged:true,
+    changedSessions:[{date:'2027-01-16',start:'14:30',end:'15:05',rink:'Pad A',category:'STAR 5'}]
+  });
+  const [{alert}]=groupChanges([{seq:1,skater_id:'demo',payload}],new Set(['demo']),['schedule'],lang);
+  return {...alert,tag:'hsc-test'};
+}
+
 export async function adminTest(db:D1Database,member:Member,id:unknown){
   requireRole(member,'admin');
   if(typeof id!=='string'||!/^[0-9a-f]{64}$/.test(id))throw new AccessError(400,'Choose one of your devices.');
@@ -26,8 +38,7 @@ export async function adminTest(db:D1Database,member:Member,id:unknown){
   if(!device)throw new AccessError(404,'Device not found.');
   await rateLimit(db,'push-test:'+member.id,3,60000);
   const subscription=await validateSubscription(JSON.parse(device.subscription));
-  const state=await sendPush(subscription,{tag:'hsc-test',title:device.lang==='zh'?'HSC 远程测试':'HSC remote test',
-    body:device.lang==='zh'?'这台设备已收到管理员发送的测试通知。':'This device received your administrator test notification.'});
+  const state=await sendPush(subscription,adminPreview(device.lang));
   if(state==='expired'){
     await db.prepare('DELETE FROM hsc_push_devices WHERE id=? AND member_id=? AND version=? AND enabled=?')
       .bind(id,member.id,member.auth_version,device.enabled).run();
