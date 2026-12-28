@@ -917,3 +917,5 @@
 - 2026-12-28 12:18 Toronto · 两套源码接入本赛季 Provincial／Sectional 官方 PDF，按 My Skaters 名单、出场顺序及历史记录匹配。每轮日历同步重查同一公告修订，app_meta 保留并回读核验，异常计入同步回执。实测官方 5 份文件和两套排名、同步回执、类型检查通过。
 
 - 2026-12-28 12:20 Toronto · 会员首页和工作区 Home 在 Upcoming 上方显示个人相关排名、官网及往期 PDF，保留 Club Calendar 在顶部。Chrome 和 WebKit 320/390/768/1058/1440 双语卡片测试、两份源码 tsc 和 Sites 生产构建通过。
+
+- 2026-12-28 12:22 Toronto · V82 正式部署成功（Sites 1773a77b0f68598f83b8d72046111053db9b78ef），自定义域名 HTTPS 200，两项自动化启用。GitHub f2706fd、bc5ea4b；正式 Chrome 新标签停留在登录页，未核对真实账号卡片或等待下一轮生产同步。
