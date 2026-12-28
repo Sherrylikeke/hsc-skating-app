@@ -1,3 +1,4 @@
+import {homeRankings} from '../../../lib/series-rankings';
 import {ensureHistory,profiles,profilesWithRegistrationHistory,readLiveEvents,readPlans,readSyncStatus,recordsFor,historyMeta,historyEventList,recentRecords} from '../../../lib/club-store';
 import {readNotices} from '../../../lib/club-notices';
 import {todayToronto} from '../../../lib/club-types';
@@ -20,6 +21,9 @@ export async function GET(request:Request){
     const archivedIds=new Set(archivedSkaters.map(skater=>skater.id));
     const skaters=await profilesWithRegistrationHistory(allSkaters.filter(skater=>!skater.archived),todayToronto());
     const asOf=historyEvents.reduce((latest,event)=>(event.end||event.start)>latest?(event.end||event.start):latest,historyMeta.asOf);
-    return json({member,notices,membershipClaimStatus,scheduleCoachName:(await scheduleCoachProfile(db(),member)).name,parentEditableSkaterIds:member.role==='parent'&&member.status==='active'?ids:[],ownSkaterIds:pinned,writableSkaterIds:admin?skaters.map(skater=>skater.id):member.role==='coach'?ids:[],skaters:skaters.sort((first,second)=>Number(pinned.includes(second.id))-Number(pinned.includes(first.id))),...(admin?{archivedSkaters}:{}),events:events.map(event=>clubEventResponse(event,admin,archivedIds)),plans:plans.filter(row=>!archivedIds.has(row.skaterId)&&(admin||ids.includes(row.skaterId))),sync:clubSyncResponse(sync,admin),recent,historyEvents,summary:historyMeta.summary,asOf,window:historyMeta.window,reviews:admin?historyMeta.reviews:[],limitations:historyMeta.limitations});
+    const rankings=await homeRankings(db(),todayToronto(),pinned,skaters,events).catch(()=>{
+      console.warn('Series rankings unavailable');return [];
+    });
+    return json({member,notices,rankings,membershipClaimStatus,scheduleCoachName:(await scheduleCoachProfile(db(),member)).name,parentEditableSkaterIds:member.role==='parent'&&member.status==='active'?ids:[],ownSkaterIds:pinned,writableSkaterIds:admin?skaters.map(skater=>skater.id):member.role==='coach'?ids:[],skaters:skaters.sort((first,second)=>Number(pinned.includes(second.id))-Number(pinned.includes(first.id))),...(admin?{archivedSkaters}:{}),events:events.map(event=>clubEventResponse(event,admin,archivedIds)),plans:plans.filter(row=>!archivedIds.has(row.skaterId)&&(admin||ids.includes(row.skaterId))),sync:clubSyncResponse(sync,admin),recent,historyEvents,summary:historyMeta.summary,asOf,window:historyMeta.window,reviews:admin?historyMeta.reviews:[],limitations:historyMeta.limitations});
   }catch(error){return failure(error);}
 }

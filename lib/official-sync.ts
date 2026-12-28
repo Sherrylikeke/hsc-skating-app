@@ -1,3 +1,4 @@
+import {refreshRankings} from './series-rankings';
 import {deliverPush} from './push-delivery';
 import {recentRuns,recordRun,verifyRun} from './sync-receipt';
 import {nationalSchedule} from './national-schedule';
@@ -96,13 +97,16 @@ async function syncCalendarBody(){
         }catch(error){errors.push(target.id+' 成绩：'+message(error));}
       }
     }catch(error){errors.push('成绩：'+message(error));}
+    const rankingCheck=await refreshRankings(db(),start,source).catch(error=>{
+      errors.push('排名：'+message(error));return null;
+    });
     const receipt=await verifyRun(db(),now,incoming.map(e=>e.id),detailChecks,resultChecks,errors);
     await recordRun(db(),receipt);
     const finished=receipt.finished!;
     await putSyncStatus({lastFinishedAt:finished,lastSuccess:errors.length?undefined:finished,error:errors.join('；')||null});
     // The server owns the complete bounded round; callers must not repeat it.
     return {receipt,events:incoming.length,checkedAt:now,source:'https://skateontario.org/events/',linkChecks,detailChecks,
-      resultCheck:resultChecks[0],resultChecks,checkedEvents:detailChecks.length,errors,nextEvents:[]};
+      rankingCheck,resultCheck:resultChecks[0],resultChecks,checkedEvents:detailChecks.length,errors,nextEvents:[]};
   }catch(error){await recordRun(db(),{started:now,finished:new Date().toISOString(),outcome:'failed',issues:[message(error).slice(0,180)]});await putSyncStatus({error:message(error)});throw error;}
 }
 async function syncEventBody(id:string){
