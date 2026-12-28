@@ -1,0 +1,15 @@
+.hsc-rankings{margin:0 0 24px;color:#17344a;min-width:0;overflow-wrap:anywhere}
+.hsc-rankings h2{margin:0 0 12px;font-size:21px}
+.hsc-rankings>div{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));align-items:start}
+.hsc-rankings article{padding:16px 20px;background:white;border:1px solid #d9e4ec;border-radius:16px;min-width:0}
+.hsc-rankings h3{margin:0;font-size:18px;line-height:1.35}
+.hsc-rankings p{font-size:14px;color:#526779;margin:4px 0 8px}
+.hsc-ranking-files{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;font-size:14px}
+.hsc-ranking-files a{display:inline-flex;align-items:center;gap:5px;min-height:40px;color:#175c78;max-width:100%}
+.hsc-ranking-files svg{flex:none}
+.hsc-ranking-files .hsc-ranking-pdf{padding:6px 12px;background:#e6f4f5;border-radius:9px;font-weight:600;text-decoration:none;box-sizing:border-box}
+.hsc-ranking-files .hsc-ranking-pdf:hover{background:#d1eaed}
+.hsc-rankings details{border-top:1px solid #e2eaf0;margin-top:10px}
+.hsc-rankings summary{padding-top:10px;cursor:pointer;color:#526779;font-size:14px}
+.hsc-rankings :is(a,summary):focus-visible{outline:3px solid #4b9cbb;outline-offset:2px}
+@media(max-width:640px){.hsc-rankings h2{font-size:19px}.hsc-rankings article{padding:14px 16px}}
