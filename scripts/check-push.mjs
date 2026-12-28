@@ -88,9 +88,11 @@ assert.equal((await post('p',coach,'test')).status,403);
 assert.equal((await post('p',coach,'save')).status,409);
 assert.equal((await post('p',parent,'save')).status,200);
 let status=201,calls=[];
+const coachTopics=[];
 const original=globalThis.fetch;
 globalThis.fetch=async (url,options)=>{
  calls.push(url.split('/').at(-1));
+ if(url.endsWith('/coach'))coachTopics.push(options.headers.topic);
  assert.equal(options.redirect,'error');
  assert.equal(options.headers['content-encoding'],'aes128gcm');
  assert.match(options.headers.authorization,/^vapid t=/);
@@ -149,6 +151,12 @@ const rows=[change('a','one',{result:{}}),change('b','one',{startingOrderChanged
 const names=new Map([['a','Robin'],['b','Jamie'],['other','Outside']]);
 const grouped=groupChanges(rows,new Set(['a','b']),saved.topics,'en',names);
 assert.equal(grouped.length,1);
+// The next relevant revision must survive both browser replacement and push-service coalescing.
+const batchFor=items=>groupChanges(items,new Set(['a','b']),saved.topics,'en',names)[0];
+const nextBatch=batchFor([{...rows[0],seq:2},{...rows[1],seq:3}]);
+assert.notEqual(grouped[0].alert.tag,nextBatch.alert.tag);
+assert.equal(nextBatch.alert.tag,nextBatch.key);
+assert.equal(nextBatch.alert.tag,batchFor([{...rows[1],seq:3},{...rows[0],seq:2},{...rows[0],seq:4,skater_id:'other'}]).alert.tag);
 assert.equal(grouped[0].alert.title,'Competition one');
 assert.equal(grouped[0].alert.body,'Robin — Results posted\nJamie — Starting order updated');
 const detail=(extra,id='a')=>({seq:7,skater_id:id,payload:JSON.stringify({eventId:'ice',eventName:'Ice Classic',...extra})});
@@ -168,6 +176,13 @@ assert(!JSON.stringify(grouped).includes('Outside'));
 assert(!JSON.stringify(grouped).includes('Private name'));
 assert.equal((await deliverPush()).accepted,2);
 assert.deepEqual(calls.sort(),['coach','parent']);
+assert.equal(coachTopics.length,1);
+assert.ok(coachTopics[0]);
+change('a','one',{scheduleChanged:true});
+change('b','one',{scheduleChanged:true});
+assert.equal((await deliverPush()).accepted,1);
+assert.equal(coachTopics.length,2);
+assert.notEqual(coachTopics[0],coachTopics[1]);
 assert.equal((await deliverPush()).accepted,0);
 sql.exec("INSERT INTO hsc_club_notices VALUES ('show','2099-01-01','{\"id\":\"show\",\"start\":\"2099-01-01\",\"title\":\"Ice Show\"}','admin')");
 calls=[];await deliverPush();await deliverPush();
@@ -177,6 +192,8 @@ assert.equal((await deliverPush()).retry,1);
 status=201;
 const attempts=await Promise.all([deliverPush(),deliverPush()]);
 assert.equal(attempts.reduce((n,x)=>n+x.accepted,0),1);
+assert.equal(coachTopics.length,4);
+assert.equal(coachTopics[2],coachTopics[3],'Retry must reuse the original push topic');
 assert.equal((await post('c',coach,'save',['order'])).status,200);
 change('b','disabled',{result:{}});
 assert.equal((await deliverPush()).accepted,0);
@@ -205,7 +222,7 @@ runInNewContext(fs.readFileSync('public/hsc-push.js','utf8'),{URL,AbortSignal,fe
   clients:{openWindow:async href=>{opened=href;}},
 }});
 assert(!listeners.fetch);
-for(const [tag,path] of [['hsc-test','/?tab=account'],['event:111','/workspace'],['hsc-test:'+previewId,'/?tab=account']]){
+for(const [tag,path] of [['hsc-test','/?tab=account'],['event:111','/workspace'],[grouped[0].alert.tag,'/workspace'],[nextBatch.alert.tag,'/workspace'],['hsc-test:'+previewId,'/?tab=account']]){
   let promise;
   const waitUntil=p=>{promise=p;};
   listeners.push({waitUntil,data:{json:()=>({title:'HSC',tag,url:'https://untrusted.test/'})}});

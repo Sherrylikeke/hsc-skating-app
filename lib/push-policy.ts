@@ -92,8 +92,9 @@ export function groupChanges(rows:Change[],scope:Set<string>,topics:Topic[],lang
     group.people.set(row.skater_id,person);
     events.set(u.eventId,group);
   }
-  return Array.from(events,([id,group])=>({
-    key:'event:'+id+':'+group.seq,
-    alert:{tag:'event:'+id,title:short(group.name,130),body:summary([...group.people.values()],zh)}
-  }));
+  return Array.from(events,([id,group])=>{
+    // The latest matching change identifies this batch for retries, Web Push Topic and browser tag.
+    const key='event:'+id+':'+group.seq;
+    return {key,alert:{tag:key,title:short(group.name,130),body:summary([...group.people.values()],zh)}};
+  });
 }
